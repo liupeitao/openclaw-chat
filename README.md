@@ -181,7 +181,7 @@ PERF render_1500_messages_ms=14.73   ; 2026-12-10 re-runs: 13.45-14.56
 PERF stream_10000_deltas_ms=2.78     ; 2026-12-10 re-runs: 2.52-2.99
 ```
 
-Live test on loopback (original OpenClaw 2026.12.6 run, then two 2026-12-10
+Live test on loopback (original OpenClaw 2026.12.6 run, then three 2026-12-10
 re-runs against 2026.12.7):
 
 ```

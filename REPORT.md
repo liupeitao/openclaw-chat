@@ -60,6 +60,10 @@ Gateway 停止而中断，没有完成通知。本轮开始时实际落盘的是
      增加 package build/install 两行；把旧的“tarball 含 lisp/*.el”和
      “package-lint 需要 archive 初始化”两处旧口径用删除线保留，标注
      2026-12-10 作废原因，再写新口径。
+补充：`make lint` 现在逐个 lint 四个包文件（主文件提供包元数据），由此
+发现 `C-c C-h` 是保留键；`openclaw-chat-load-older` 已改为 `C-c C-p`，
+README 命令表同步。
+
 5. **清理**：删除探索用 `dev/probe*.mjs`、`test/live/.last-session-key`
    和 `.test-identity/` 测试私钥；测试私钥会在 `make test-live` 时按需重建
    并被 Git 忽略。
@@ -87,10 +91,10 @@ Gateway 停止而中断，没有完成通知。本轮开始时实际落盘的是
 用户允许浏览器、原生 buffer 或外部 UI，由实现者按性能/延迟/交互决定。
 最终选择原生 Emacs buffer，理由和测量在 `docs/ARCHITECTURE.md`：
 
-- 1,500 条消息渲染本轮实测 13.45–14.56 ms；10,000 次合并 delta 2.55–2.99 ms；
+- 1,500 条消息渲染本轮实测 13.45–14.56 ms；10,000 次合并 delta 2.52–2.99 ms；
 - 无 Web 引擎启动、无第二事件循环，GUI/TUI/daemon/SSH 同一套代码；
 - 键盘优先，transcript 只读、compose 可编辑，不抢当前工作区焦点；
-- 主要延迟来自模型/agent 启动（本轮 live first delta 1.99–4.47 s），
+- 主要延迟来自模型/agent 启动（本轮 live first delta 1.21–4.47 s），
   浏览器只会增加启动和内存成本，不会改善主导延迟；
 - 代价是纯文本：markdown、图片、附件、tool card 不在 MVP 内。
 
@@ -101,14 +105,14 @@ Gateway 停止而中断，没有完成通知。本轮开始时实际落盘的是
 
 | 检查 | 命令 | 结果 | 证据 |
 | --- | --- | --- | --- |
-| 字节编译（warnings-as-errors） | `make compile` | exit 0，无 warning | `/tmp/openclaw-emacs-final-suite-20261210.log` |
+| 字节编译（warnings-as-errors） | `make compile` | exit 0，无 warning | `/tmp/openclaw-emacs-final-suite2-20261210.log` |
 | ERT | `make test` | 7/7 pass，0 unexpected | 同上 |
 | package-lint | `make lint` | `nil` findings | 同上 |
 | checkdoc | `make lint` | `checkdoc clean` | 同上 |
-| 性能 | `make perf` | render 13.45 ms；stream 2.99 ms | 同上 |
+| 性能 | `make perf` | render 14.01 ms；stream 2.52 ms（范围见 §7） | 同上 |
 | 打包 | `make package` | `dist/openclaw-chat-0.1.0.tar` | 同上 |
-| 隔离安装并加载 | `make package-test` | `PACKAGE-LOADED ... version=0.1.0` | 同上；最终文档修正后复跑：`/tmp/openclaw-emacs-package-test-final-20261210.log` |
-| 真实 Gateway 闭环 | `make test-live` | `RESULT PASS`，Gateway 2026.12.7 | `/tmp/openclaw-emacs-live-20261210.log` |
+| 隔离安装并加载 | `make package-test` | `PACKAGE-LOADED ... version=0.1.0` | 同上；最终 README 重建后复跑：`/tmp/openclaw-emacs-package-test-final2-20261210.log` |
+| 真实 Gateway 闭环 | `make test-live` | `RESULT PASS`，Gateway 2026.12.7 | `/tmp/openclaw-emacs-live-final-20261210.log` |
 | TUI 冒烟 | tmux + `emacs -Q -nw -l test/ui/ui-smoke.el` | `STATUS PASS` | `/tmp/openclaw-chat-tui-20261210.txt` |
 | GUI 冒烟 | Xvfb `:98` + `test/ui/ui-smoke.el` | `STATUS PASS`，截图可见 chat buffer/PONG-OK | `/tmp/openclaw-chat-gui-20261210.txt`、`/tmp/openclaw-chat-gui-20261210.png` |
 | Doom 加载 | Doom `early-init.el` + `~/.config/doom/init.el` | `DOOM-PACKAGE-OK` | `/tmp/doom-live-20261210.log` |
@@ -146,13 +150,15 @@ batch microbenchmark（Emacs 31.1，lptos）：
 ```
 PERF render_1500_messages_ms=14.73   # 原始
 PERF stream_10000_deltas_ms=2.78     # 原始
-PERF render_1500_messages_ms=13.45   # 2026-12-10 复跑
-PERF stream_10000_deltas_ms=2.99     # 2026-12-10 复跑
+PERF render_1500_messages_ms=13.45   # 2026-12-10 复跑 A
+PERF stream_10000_deltas_ms=2.99     # 2026-12-10 复跑 A
+PERF render_1500_messages_ms=14.01   # 2026-12-10 复跑 B
+PERF stream_10000_deltas_ms=2.52     # 2026-12-10 复跑 B
 ```
 
-多次复跑范围：render 13.45–14.56 ms，stream 2.55–2.99 ms。live 首 delta
-受模型/agent 启动影响很大：上轮 1.38 s / 1.47 s；本轮两次 1.99 s / 2.10 s
-与 4.47 s / 4.54 s。Emacs 侧渲染为亚毫秒级，不是主导项。
+多次复跑范围：render 13.45–14.56 ms，stream 2.52–2.99 ms。live 首 delta
+受模型/agent 启动影响很大：上轮 1.38 s / 1.47 s；本轮三次 1.99 s / 2.10 s、
+4.47 s / 4.54 s、1.21 s / 1.29 s。Emacs 侧渲染为亚毫秒级，不是主导项。
 
 ## 8. 已知限制
 
@@ -189,10 +195,12 @@ PERF stream_10000_deltas_ms=2.99     # 2026-12-10 复跑
 ## 10. Git、产物与工作树
 
 - 分支：`master`
-- 代码提交：`e66db97195545da59b191ddd02f630be46c9b871`
+- MVP 主体提交：`e66db97195545da59b191ddd02f630be46c9b871`
+- lint/keybinding 修复提交：`c1b48a2`
+- 最终 HEAD（含本报告）：`git log -1 --format=%H`；本报告提交后工作树 clean
 - 工作树：本报告提交后应为 clean；`git status --short` 无输出。
 - 发布包：`dist/openclaw-chat-0.1.0.tar`
-  - SHA-256：`21ec781f856729e018fdbaceda0830834db8c5cd2e1c305edb255fd3ea712670`
+  - SHA-256：`91c04c8c2a85e58c8e6c11686282aa8132f80b9a58336d3f093fd9327ed43b76`
   - 内容：包根四个 `.el`、`README.md`、`LICENSE`、`openclaw-chat-pkg.el`
 - 测试身份/依赖缓存：`.test-identity/`、`.test-packages/` 均被忽略；
   本轮结束后 `.test-identity/` 已删除，`make test-live` 会按需重建。
