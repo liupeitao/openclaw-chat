@@ -126,8 +126,12 @@ and does not initialize or refresh package archives.
 4. ~~Open a pull request to `melpa/melpa` adding the recipe above.~~ *Done
    2026-12-10:* <https://github.com/melpa/melpa/pull/10360>, base `main`, head
    `liupeitao:add-openclaw-chat`, diff = one added file `recipes/openclaw-chat`
-   with one line.  CI was `build: pending` when the PR was opened; check the PR
-   for the current result.  Opening the PR is not acceptance.
+   with one line.  The initial CI run (`build`, 2026-12-10) failed in the
+   `Install dependencies` step: Ubuntu's archive returned 404 for
+   `gsasl-common` and `libgsasl18`, so the recipe build never ran.  That is a
+   CI infrastructure failure, not a recipe/build error; re-running the
+   workflow requires write access to `melpa/melpa`, which this account does
+   not have.  Opening the PR is not acceptance.
 5. Wait for MELPA review/build; fix any package-lint or build failures reported
    by the MELPA CI.  Submitting does **not** mean acceptance.
 6. After merge, verify `M-x package-install openclaw-chat` from a clean Emacs

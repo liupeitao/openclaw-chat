@@ -345,7 +345,8 @@ MVP 独立验收总评为 **PASS**，报告：
 *Deprecated 2026-12-10：该哈希属旧 tarball；按 MELPA 规则移除 tracked
 `openclaw-chat-pkg.el`、改为构建时生成，并在 README 加入公开仓库/PR 状态后，
 最新 `make package` 产物的 SHA-256 为
-`f097e48f1eba3e40c82bfcf1bfbdad2dc370f2d27cbcd415b1d5f14bbbab31f1`。*
+`3c04eda6abc17cd02e121812d0fb5a1ff66008dcdbfedc6fc12155ef0c5102b1`（README
+加入 CI 说明后重建；REPORT 不进入 tarball，故本行不影响该哈希）。*
 
 ### 12.6 可执行的后续外部动作
 
@@ -383,7 +384,11 @@ MVP 独立验收总评为 **PASS**，报告：
 - MELPA PR：<https://github.com/melpa/melpa/pull/10360>，base `main`，head
   `liupeitao:add-openclaw-chat`，head SHA
   `23f605e99d28983e7921d9924d75982f9a76ca18`，diff 仅新增 recipe 一行；正文
-  attribution footer 恰好 1 次；CI `build` 创建时为 pending。
+  attribution footer 恰好 1 次。初始 CI 运行（2026-12-10T06:41:34Z 创建，
+  06:41:49Z 结束）在 `Install dependencies` 步骤失败：Ubuntu archive 对
+  `gsasl-common` / `libgsasl18` 返回 404，recipe build 步骤未执行；属 CI
+  基础设施失败，不是 recipe/包构建错误。本账号无 `melpa/melpa` 写权限，
+  无法重跑 workflow；PR 上显示 `build: fail`。
 - 本地 `make package` 产物：`dist/openclaw-chat-0.1.0.tar`，内容为包根四个
   `.el`、`README.md`、`LICENSE`、构建时生成的 `openclaw-chat-pkg.el`；SHA-256
   见 §12.5（README 更新后需重新构建，以最新一次 `make package` 输出为准）。

@@ -13,8 +13,9 @@ Status: **MVP; source published on GitHub; MELPA recipe PR open and under
 review**.  The public repository is
 <https://github.com/liupeitao/openclaw-chat>, and the recipe pull request is
 <https://github.com/melpa/melpa/pull/10360>.  The package is **not on MELPA
-yet**: an open PR is not an accepted package, and the MELPA CI result must be
-read from the PR.  See
+yet**: an open PR is not an accepted package.  The initial MELPA CI run failed
+while installing Ubuntu packages (archive 404) before the recipe build, so it
+says nothing about the package itself; read the PR for the current status.  See
 [docs/MELPA.md](https://github.com/liupeitao/openclaw-chat/blob/master/docs/MELPA.md)
 for the submission record and remaining external actions.
 
