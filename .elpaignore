@@ -1,0 +1,9 @@
+.gitignore
+.test-identity/
+.test-packages/
+dev/
+dist/
+docs/
+test/
+Makefile
+REPORT.md

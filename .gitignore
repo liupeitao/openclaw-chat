@@ -1,0 +1,6 @@
+*.elc
+dist/
+.test-packages/
+.test-identity/
+test/live/.last-session-key
+*.log

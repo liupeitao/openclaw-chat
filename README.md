@@ -1,0 +1,268 @@
+# openclaw-chat — an Emacs client for OpenClaw
+
+`openclaw-chat` is a native Emacs client for an [OpenClaw](https://openclaw.ai)
+Gateway.  It talks to the Gateway over its WebSocket protocol, lists and creates
+sessions, streams assistant output into a normal Emacs buffer, and can stop an
+in-flight run.
+
+The package is designed for both vanilla Emacs and Doom Emacs.  It has no
+browser or Electron dependency: the UI is a plain Emacs buffer, so it works in
+GUI and TUI frames, over SSH, and inside a daemon.
+
+Status: **MVP, not yet published on MELPA**.  The source currently lives in a
+local Git repository with no public remote.  See [docs/MELPA.md](docs/MELPA.md)
+for the release checklist and the remaining external actions.
+
+## Features
+
+- Connect to a local or remote OpenClaw Gateway with the documented v4
+  WebSocket protocol and Ed25519 device authentication.
+- Discover sessions (`sessions.list`), create sessions (`sessions.create`), and
+  switch between them without restarting Emacs.
+- Send messages (`chat.send`) and render streamed `chat` events incrementally.
+- Stop the active run (`chat.abort` / `sessions.abort` fallback).
+- Load older history pages (`chat.history` with `offset`), keeping long
+  conversations usable.
+- Readable status: connection state, Gateway version, current session, active
+  run, and last error in the header line and `M-x openclaw-chat-status`.
+- Keyboard-first operation; the compose area stays editable while the
+  transcript is read-only.
+- Automatic reconnect with exponential backoff, and a diagnostic buffer.
+
+## Requirements
+
+- GNU Emacs **29.1 or later** (tested with 31.1, GUI and TUI).
+- [`websocket`](https://melpa.org/#/websocket) (tested with the current MELPA
+  release).
+- OpenSSL 3 or later on `PATH` (used only for Ed25519 key generation and
+  signing; no private key leaves the machine).
+- An OpenClaw Gateway with token/password authentication.  The client requests
+  `operator.read` and `operator.write`; it deliberately does not request
+  `operator.admin`.
+
+The client was originally verified against OpenClaw `2026.12.6` (protocol v4)
+and was re-verified against `2026.12.7` on 2026-12-10.  Re-check the
+[Gateway protocol docs](https://docs.openclaw.ai/gateway/protocol) when
+upgrading the Gateway.
+
+## Installation
+
+### Vanilla Emacs (local checkout)
+
+```elisp
+(add-to-list 'load-path "/path/to/openclaw-emacs/lisp")
+(require 'openclaw-chat)
+```
+
+Install `websocket` first if it is not already available:
+
+```
+M-x package-install RET websocket RET
+```
+
+Then bind an entry point:
+
+```elisp
+(global-set-key (kbd "C-c o") #'openclaw-chat-open)
+```
+
+### Vanilla Emacs (package file)
+
+Build a package archive from this repository with `make package` and verify it
+in an isolated package directory with `make package-test`, then:
+
+```
+M-x package-install-file RET /path/to/openclaw-chat-0.1.0.tar RET
+```
+
+Once the package is accepted by MELPA:
+
+```
+M-x package-install RET openclaw-chat RET
+```
+
+### Doom Emacs
+
+Add a local recipe to `~/.config/doom/packages.el`:
+
+```elisp
+(package! openclaw-chat
+  :recipe (:local-repo "/path/to/openclaw-emacs"
+           :files ("lisp/*.el")))
+```
+
+Then run `doom sync`.  If you prefer not to use a recipe, add the load path in
+`~/.config/doom/config.el`:
+
+```elisp
+(use-package openclaw-chat
+  :load-path "/path/to/openclaw-emacs/lisp"
+  :commands (openclaw-chat-open openclaw-chat-switch-session)
+  :bind (("C-c o" . openclaw-chat-open)))
+```
+
+Doom's `SPC` leader is unaffected; the package only defines its own buffer-local
+map.
+
+## Configuration
+
+By default the package reads the gateway port, token, and password from
+`~/.openclaw/openclaw.json`, which is the same file the OpenClaw CLI uses.  For
+a remote Gateway, set the values explicitly:
+
+```elisp
+(setq openclaw-chat-gateway-url "wss://gateway.example.com")
+(setq openclaw-chat-gateway-token "…")   ; or use auth-source
+(setq openclaw-chat-default-agent "ken") ; nil = Gateway default
+```
+
+Useful options:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `openclaw-chat-config-file` | `~/.openclaw/openclaw.json` | Local config used for URL/token discovery |
+| `openclaw-chat-gateway-url` | nil (auto) | WebSocket URL |
+| `openclaw-chat-gateway-token` | nil (auto) | Shared token/password |
+| `openclaw-chat-identity-file` | `~/.emacs.d/openclaw-chat/identity.pem` | Ed25519 device key (created mode 0600) |
+| `openclaw-chat-default-agent` | nil | Agent id for new sessions |
+| `openclaw-chat-history-limit` | 50 | Messages loaded on open / per older page |
+| `openclaw-chat-stream-flush-interval` | 0.05 | Seconds between streamed transcript flushes |
+| `openclaw-chat-auto-reconnect` | t | Reconnect after unexpected close |
+| `openclaw-chat-request-timeout` | 30 | RPC timeout in seconds |
+| `openclaw-chat-debug` | nil | Log protocol events to `*OpenClaw Chat Log*` |
+
+The first connection creates an Ed25519 key at `openclaw-chat-identity-file`
+(mode 0600).  The device id is the SHA-256 of the raw public key, as required by
+the Gateway.  On a loopback connection the Gateway can auto-approve the device;
+a remote Gateway may return `PAIRING_REQUIRED` and require:
+
+```
+openclaw devices approve <requestId>
+```
+
+then `M-x openclaw-chat-reconnect`.
+
+## Usage
+
+| Command | Default binding | Purpose |
+| --- | --- | --- |
+| `openclaw-chat-open` | — | Connect and open/choose a session |
+| `openclaw-chat-new-session` | `C-c C-n` | Create a labelled session |
+| `openclaw-chat-switch-session` | `C-c C-o` | Choose another session |
+| `openclaw-chat-list-sessions` | `C-c C-l` | Tabulated session list (`RET` opens) |
+| `openclaw-chat-send` | `C-c C-c` | Send the compose area |
+| `openclaw-chat-stop` | `C-c C-s` | Stop the active run |
+| `openclaw-chat-load-older` | `C-c C-h` | Load one older history page |
+| `openclaw-chat-reconnect` | `C-c C-r` | Reconnect and reload |
+| `openclaw-chat-status` | — | Echo connection/session status |
+| `openclaw-chat-diagnose` | `C-c C-d` | Open a diagnostic report |
+| `openclaw-chat-disconnect` | — | Close the connection |
+| `openclaw-chat-bury` | `C-c C-q` | Bury the chat buffer |
+
+The buffer layout is deliberately simple: a read-only transcript, a separator,
+and an editable compose area at the end.  `C-c C-c` sends and clears the compose
+area.  While a reply streams, the transcript grows incrementally without moving
+point out of the compose area.
+
+## Performance
+
+The package avoids the two common Emacs chat bottlenecks:
+
+1. **One redisplay per token.**  Incoming `chat` deltas are accumulated and
+   flushed on a 50 ms timer, so token-level bursts become a small number of
+   buffer insertions.
+2. **Full-buffer re-rendering.**  A live reply is appended at a marker; history
+   is rendered once.  Older pages are prepended without re-rendering the rest.
+
+Reproducible microbenchmarks (Emacs 31.1, lptos, batch mode):
+
+```
+PERF render_1500_messages_ms=14.73   ; 2026-12-10 re-runs: 13.45-14.56
+PERF stream_10000_deltas_ms=2.78     ; 2026-12-10 re-runs: 2.55-2.99
+```
+
+Live test on loopback (original OpenClaw 2026.12.6 run, then two 2026-12-10
+re-runs against 2026.12.7):
+
+```
+INFO first_delta_ms=1384.5 final_ms=1470.0 delta_count=2 delta_bytes=5
+INFO first_delta_ms=1991.5 final_ms=2096.3 delta_count=2 delta_bytes=4  ; 2026-12-10 run A
+INFO first_delta_ms=4466.5 final_ms=4536.5 delta_count=2 delta_bytes=4  ; 2026-12-10 run B
+```
+
+The first-delta spread (1.38 s to 4.47 s) is dominated by model/agent startup
+for the selected agent; the Emacs-side rendering is sub-millisecond.  See
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the measurement method and the
+native-vs-browser trade-off.
+
+## Security
+
+- The Gateway token is read from the local config or a user-supplied variable
+  and is never written to the log buffer.
+- The Ed25519 private key is created with mode 0600; only the public key is sent
+  to the Gateway.
+- The client requests only `operator.read` and `operator.write`.  Session
+  deletion and administrative operations are intentionally out of scope.
+- `wss://` uses Emacs's normal TLS trust store.  Certificate pinning is not
+  implemented in the MVP.
+
+## Troubleshooting
+
+**`The websocket package is required`** — install `websocket` from MELPA.
+
+**`OpenSSL failed`** — ensure `openssl` is on the daemon's `PATH`; set
+`openclaw-chat-openssl-program` to an absolute path if Emacs is started by
+systemd.
+
+**`PAIRING_REQUIRED`** — approve the request with `openclaw devices approve
+<requestId>` on the Gateway host, then reconnect.  Loopback connections are
+auto-approved by default; LAN/tailnet connections are treated as remote.
+
+**`missing scope: operator.admin`** — only administrative RPCs need this.  The
+client's `sessions.delete` cleanup is intentionally done with the CLI; normal
+chat, history, stop, and session creation use read/write scopes.
+
+**`CONTROL_UI_ORIGIN_NOT_ALLOWED`** — the client identifies as the CLI mode,
+which does not send a browser origin.  If you change
+`openclaw-chat-ws--client-id`/mode, keep a non-browser pair such as
+`cli`/`cli`.
+
+**Daemon cannot find `~/.openclaw/openclaw.json`** — set
+`openclaw-chat-gateway-url` and `openclaw-chat-gateway-token` explicitly, or
+use an absolute `openclaw-chat-config-file`.
+
+## Limitations (MVP)
+
+- Text only: no attachment upload, image rendering, or file preview.
+- No approval/question UI (`operator.approvals` / `operator.questions`).
+- No markdown/HTML rendering; text is shown as plain text with faces.
+- No tool-call cards; tool calls in history are summarized as `[tool: name]`.
+- No TLS certificate pinning or multi-gateway profile manager.
+- History pagination uses the Gateway's `offset`/`nextOffset`; extremely large
+  sessions still cost one page render per request.
+
+## Development
+
+```bash
+make deps         # install websocket + package-lint into .test-packages
+make compile      # byte-compile with warnings as errors
+make test         # 7 ERT unit tests (no Gateway required)
+make perf         # reproducible microbenchmarks
+make lint         # package-lint + checkdoc
+make test-live    # real Gateway integration test (requires a running Gateway)
+make package      # build dist/openclaw-chat-0.1.0.tar
+make package-test # install the tar in an isolated package-user-dir and load it
+```
+
+The test and lint targets use the local `.test-packages/` directory, which is
+git-ignored.  `make deps` downloads `websocket` and `package-lint` there when
+they are missing.  On an offline machine, place unpacked package directories
+there manually or override `WEBSOCKET_DIR`/`PACKAGE_LINT_DIR` on the `make`
+command line.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for protocol details and
+design decisions, and [docs/MELPA.md](docs/MELPA.md) for release materials.
+
+## License
+
+GPL-3.0-or-later.  See [LICENSE](LICENSE).
