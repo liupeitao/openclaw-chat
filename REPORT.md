@@ -197,7 +197,8 @@ PERF stream_10000_deltas_ms=2.52     # 2026-12-10 复跑 B
 - 分支：`master`
 - MVP 主体提交：`e66db97195545da59b191ddd02f630be46c9b871`
 - lint/keybinding 修复提交：`c1b48a2`
-- 最终 HEAD（含本报告）：`git log -1 --format=%H`；本报告提交后工作树 clean
+- 代码/文档终态提交（本报告父提交）：`c2b01463caee554b10a66885e6405e387a3b438c`
+- 本报告单独提交后工作树 clean；最终 HEAD 以 `git rev-parse HEAD` 为准
 - 工作树：本报告提交后应为 clean；`git status --short` 无输出。
 - 发布包：`dist/openclaw-chat-0.1.0.tar`
   - SHA-256：`91c04c8c2a85e58c8e6c11686282aa8132f80b9a58336d3f093fd9327ed43b76`
