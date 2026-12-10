@@ -368,9 +368,10 @@ MVP 独立验收总评为 **PASS**，报告：
 - 公开仓库：<https://github.com/liupeitao/openclaw-chat>，public，默认分支
   `master`，远端 HEAD `4696425e9215a4d6856fa9f6d2ded9d3d0e69870`（本记录提交
   前；以 `git rev-parse HEAD` 为准）。
-- 公开前审计：tracked 文件 18 个，无 token/私钥/真实会话内容；提交作者均为
-  `liupeitao <56099361+liupeitao@users.noreply.github.com>`；`.test-identity/`、
-  `.test-packages/`、`dist/` 均未入 Git。
+- 公开前审计：tracked 文件 18 个（随后按 MELPA 规则移除
+  `openclaw-chat-pkg.el`，公开树为 17 个），无 token/私钥/真实会话内容；提交
+  作者均为 `liupeitao <56099361+liupeitao@users.noreply.github.com>`；
+  `.test-identity/`、`.test-packages/`、`dist/` 均未入 Git。
 - MELPA recipe 文件：`recipes/openclaw-chat`，内容
   `(openclaw-chat :fetcher github :repo "liupeitao/openclaw-chat")`。
 - 本地 MELPA 构建（MELPA 仓库 `make` 目标，source commit `4696425`）：

@@ -35,9 +35,10 @@ tarball's `-pkg.el` from the same header instead of copying a checked-in file.
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 ```
 
-The same `Author`, `Maintainer`, and `Assisted-by` information is repeated in
-each library file, above its GPL-3.0-or-later boilerplate and `;;; Commentary:`
-section, as CONTRIBUTING.org requests for multi-file packages.
+The `Author` and `Assisted-by` information is repeated in each library file,
+above its GPL-3.0-or-later boilerplate and `;;; Commentary:` section, as
+CONTRIBUTING.org requests for multi-file packages; `Maintainer` stays in the
+main library.
 
 ~~The `URL` is a **placeholder** for the intended public home.  It must be
 replaced with the real repository URL (or omitted using a different metadata
