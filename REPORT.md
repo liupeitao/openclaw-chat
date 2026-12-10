@@ -69,8 +69,8 @@ README 命令表同步。
    并被 Git 忽略。
 6. **Git**：初始化本地仓库（`master`），提交上述源码、测试、文档和打包
    元数据，提交 `e66db97`。
-7. **Gateway 侧清理**：删除 12 个明确以 `openclaw-emacs` 开头的测试会话
-   （上轮遗留 8 个 + 本轮 live/UI 新建 4 个）；复查剩余测试会话为 0。
+7. **Gateway 侧清理**：删除 13 个明确以 `openclaw-emacs` 开头的测试会话
+   （上轮遗留 8 个 + 本轮 live/UI 新建 5 个）；复查剩余测试会话为 0。
 
 未改其他项目、OpenClaw/Gateway 配置、私人 Doom 配置；未推送、未开 PR、
 未发布；未重启现有 Emacs daemon 或 Gateway。
