@@ -145,14 +145,14 @@ choice is native Emacs text.
 
 | Option | Latency / responsiveness | Interaction | Maintenance |
 | --- | --- | --- | --- |
-| Native Emacs buffer (chosen) | Appends at markers; 1,500-message render measured at **14.7 ms** (13.45–14.56 ms on 2026-12-10), 10,000 coalesced deltas at **2.8 ms** (2.55–2.99 ms on 2026-12-10); no web engine startup | Keyboard-first, works in GUI/TUI/daemon/SSH, read-only transcript plus editable compose | Small Elisp surface; depends on `websocket` and OpenSSL only |
+| Native Emacs buffer (chosen) | Appends at markers; 1,500-message render measured at **14.7 ms** (13.45–14.56 ms on 2026-12-10), 10,000 coalesced deltas at **2.8 ms** (2.52–2.99 ms on 2026-12-10); no web engine startup | Keyboard-first, works in GUI/TUI/daemon/SSH, read-only transcript plus editable compose | Small Elisp surface; depends on `websocket` and OpenSSL only |
 | Embedded browser (WebKit/CEF) | Adds a web engine process, HTML/CSS/JS startup, and a second event loop; memory and first-paint costs are much larger | Rich HTML/markdown fidelity, but focus/keyboard integration is awkward in Emacs | Native module or xwidgets availability, platform packaging, security surface |
 | External web UI | Browser rendering is fast after load, but requires context switching and a separate window/tab | Best fidelity, but not keyboard-first inside Emacs | No Emacs packaging; already exists as OpenClaw Control UI |
 
 The native choice directly targets the user's stated priority: fluency and
 interaction inside Emacs.  The measured Emacs-side work is negligible compared
 with model/network latency (live first delta 1.38 s, final 1.47 s for a short
-reply in the original test session; 1.99–4.47 s and 2.10–4.54 s across the
+reply in the original test session; 1.21–4.47 s and 1.29–4.54 s across the
 2026-12-10 re-runs).  A browser would add startup and memory cost without
 improving the dominant latency.  The trade-off is plain-text rendering: markdown
 and rich tool cards are not rendered in the MVP.
@@ -213,7 +213,7 @@ directly and keeps the CLI only as a fallback for administrative cleanup.
   `~/.config/doom/init.el` in batch (`DOOM-PACKAGE-OK`, `DOOM-LIVE
   state=connected version=2026.12.7`, 2026-12-10).
 - Performance: `test/perf/perf-test.el` produced the numbers above; the
-  2026-12-10 re-runs measured 13.45–14.56 ms and 2.55–2.99 ms.
+  2026-12-10 re-runs measured 13.45–14.56 ms and 2.52–2.99 ms.
 - Packaging: byte-compile clean with warnings-as-errors, `package-lint` clean,
   `checkdoc` no findings for the package files, and `make package-test`
   installs `dist/openclaw-chat-0.1.0.tar` into an isolated `package-user-dir`

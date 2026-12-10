@@ -29,7 +29,7 @@ perf:
 lint:
 	@test -n "$(PACKAGE_LINT_DIR)" || (echo "package-lint not installed in .test-packages; run make deps"; exit 1)
 	$(EMACS) -Q --batch -L $(PACKAGE_LINT_DIR) $(LOAD_PATH) \
-		--eval '(progn (require (quote package)) (setq package-user-dir (expand-file-name ".test-packages")) (package-initialize) (require (quote package-lint)) (with-temp-buffer (insert-file-contents "lisp/openclaw-chat.el") (emacs-lisp-mode) (setq-local package-lint-main-file "lisp/openclaw-chat.el") (let ((res (package-lint-buffer))) (when res (princ (format "%S\n" res)) (kill-emacs 1)))))'
+		--eval '(progn (require (quote package)) (setq package-user-dir (expand-file-name ".test-packages")) (package-initialize) (require (quote package-lint)) (let ((failed nil)) (dolist (f (list "lisp/openclaw-chat.el" "lisp/openclaw-chat-auth.el" "lisp/openclaw-chat-ws.el" "lisp/openclaw-chat-ui.el")) (with-current-buffer (find-file-noselect f) (setq-local package-lint-main-file "openclaw-chat.el") (let ((res (package-lint-buffer))) (when res (princ (format "%s: %S\n" f res)) (setq failed t))))) (when failed (kill-emacs 1))))'
 	@out=$$($(EMACS) -Q --batch $(LOAD_PATH) --eval '(progn (require (quote checkdoc)) (dolist (f (list "lisp/openclaw-chat.el" "lisp/openclaw-chat-auth.el" "lisp/openclaw-chat-ws.el" "lisp/openclaw-chat-ui.el")) (checkdoc-file f)))' 2>&1); \
 	if printf '%s\n' "$$out" | grep -q 'Warning (emacs)'; then \
 		printf '%s\n' "$$out"; exit 1; \

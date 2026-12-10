@@ -98,7 +98,7 @@ Nil lets the Gateway choose its default agent."
     (define-key map (kbd "C-c C-n") #'openclaw-chat-new-session)
     (define-key map (kbd "C-c C-o") #'openclaw-chat-switch-session)
     (define-key map (kbd "C-c C-l") #'openclaw-chat-list-sessions)
-    (define-key map (kbd "C-c C-h") #'openclaw-chat-load-older)
+    (define-key map (kbd "C-c C-p") #'openclaw-chat-load-older)
     (define-key map (kbd "C-c C-r") #'openclaw-chat-reconnect)
     (define-key map (kbd "C-c C-d") #'openclaw-chat-diagnose)
     (define-key map (kbd "C-c C-q") #'openclaw-chat-bury)

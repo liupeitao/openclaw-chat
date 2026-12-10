@@ -152,7 +152,7 @@ then `M-x openclaw-chat-reconnect`.
 | `openclaw-chat-list-sessions` | `C-c C-l` | Tabulated session list (`RET` opens) |
 | `openclaw-chat-send` | `C-c C-c` | Send the compose area |
 | `openclaw-chat-stop` | `C-c C-s` | Stop the active run |
-| `openclaw-chat-load-older` | `C-c C-h` | Load one older history page |
+| `openclaw-chat-load-older` | `C-c C-p` | Load one older history page |
 | `openclaw-chat-reconnect` | `C-c C-r` | Reconnect and reload |
 | `openclaw-chat-status` | — | Echo connection/session status |
 | `openclaw-chat-diagnose` | `C-c C-d` | Open a diagnostic report |
@@ -178,7 +178,7 @@ Reproducible microbenchmarks (Emacs 31.1, lptos, batch mode):
 
 ```
 PERF render_1500_messages_ms=14.73   ; 2026-12-10 re-runs: 13.45-14.56
-PERF stream_10000_deltas_ms=2.78     ; 2026-12-10 re-runs: 2.55-2.99
+PERF stream_10000_deltas_ms=2.78     ; 2026-12-10 re-runs: 2.52-2.99
 ```
 
 Live test on loopback (original OpenClaw 2026.12.6 run, then two 2026-12-10
@@ -188,9 +188,10 @@ re-runs against 2026.12.7):
 INFO first_delta_ms=1384.5 final_ms=1470.0 delta_count=2 delta_bytes=5
 INFO first_delta_ms=1991.5 final_ms=2096.3 delta_count=2 delta_bytes=4  ; 2026-12-10 run A
 INFO first_delta_ms=4466.5 final_ms=4536.5 delta_count=2 delta_bytes=4  ; 2026-12-10 run B
+INFO first_delta_ms=1214.2 final_ms=1286.7 delta_count=2 delta_bytes=1  ; 2026-12-10 run C
 ```
 
-The first-delta spread (1.38 s to 4.47 s) is dominated by model/agent startup
+The first-delta spread (1.21 s to 4.47 s) is dominated by model/agent startup
 for the selected agent; the Emacs-side rendering is sub-millisecond.  See
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the measurement method and the
 native-vs-browser trade-off.
@@ -248,7 +249,7 @@ make deps         # install websocket + package-lint into .test-packages
 make compile      # byte-compile with warnings as errors
 make test         # 7 ERT unit tests (no Gateway required)
 make perf         # reproducible microbenchmarks
-make lint         # package-lint + checkdoc
+make lint         # package-lint (all four files) + checkdoc
 make test-live    # real Gateway integration test (requires a running Gateway)
 make package      # build dist/openclaw-chat-0.1.0.tar
 make package-test # install the tar in an isolated package-user-dir and load it
