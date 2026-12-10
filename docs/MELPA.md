@@ -1,10 +1,12 @@
 # MELPA readiness
 
-Status (2026-12-10): **source is public; the MELPA recipe submission is in
-progress**.  The public repository is
-<https://github.com/liupeitao/openclaw-chat>.  The package is **not on MELPA**
-and is not installable from any package archive yet: the recipe pull request is
-being opened now, and an open pull request is not an accepted package.
+Status (2026-12-10): **source is public; the MELPA recipe pull request is open
+and under review**.  The public repository is
+<https://github.com/liupeitao/openclaw-chat>; the recipe PR is
+<https://github.com/melpa/melpa/pull/10360> (base `main`, head
+`liupeitao:add-openclaw-chat`).  The package is **not on MELPA** and is not
+installable from any package archive yet: an open pull request is not an
+accepted package, and the CI result must be read from the PR.
 
 ~~Status: **not submitted, not published**.  The repository is still local; the
 intended public home is <https://github.com/liupeitao/openclaw-chat>, which has
@@ -94,7 +96,7 @@ Commentary.
 | Package build | `make package` | `dist/openclaw-chat-0.1.0.tar` (pkg file generated at build time) |
 | Isolated package install | `make package-test` | `PACKAGE-LOADED ... version=0.1.0` |
 | Independent acceptance | Hamilton report, 2026-12-10 | PASS for local MVP; non-blocking findings fixed or explicitly retained (see `REPORT.md` §12) |
-| MELPA recipe build | `package-build` / MELPA `make recipes/openclaw-chat` | result recorded in `REPORT.md` §12 and in the submission record |
+| MELPA recipe build | `make CONFIG='"(setq package-build-badge-data nil)"' recipes/openclaw-chat` | exit 0 at source commit `4696425`; `openclaw-chat-20261210.637.tar`, 5 files (4 `.el` + generated `-pkg.el`), SHA-256 `f84f4343ae2549ad46504402acfdc8dd25513390a01218c0cd21e7e22dc521a6`; install/load test passed |
 
 *Deprecated 2026-12-10:* ~~ERT 7/7~~ — a message-less delta append / replace /
 final regression test (`chat-event-delta-append`) was added after the
@@ -121,10 +123,11 @@ and does not initialize or refresh package archives.
    *Done 2026-12-10:* the README documents the project status and installation;
    `LICENSE` is the GNU GPL v3 text (SHA-256
    `fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0`).
-4. ~~Open a pull request to `melpa/melpa` adding the recipe above.~~ *In
-   progress 2026-12-10:* the recipe branch is pushed to the `liupeitao/melpa`
-   fork and the pull request is being opened; the URL and CI state are recorded
-   in `REPORT.md` once known.
+4. ~~Open a pull request to `melpa/melpa` adding the recipe above.~~ *Done
+   2026-12-10:* <https://github.com/melpa/melpa/pull/10360>, base `main`, head
+   `liupeitao:add-openclaw-chat`, diff = one added file `recipes/openclaw-chat`
+   with one line.  CI was `build: pending` when the PR was opened; check the PR
+   for the current result.  Opening the PR is not acceptance.
 5. Wait for MELPA review/build; fix any package-lint or build failures reported
    by the MELPA CI.  Submitting does **not** mean acceptance.
 6. After merge, verify `M-x package-install openclaw-chat` from a clean Emacs

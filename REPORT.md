@@ -225,9 +225,10 @@ MELPA 投稿。第 1、2 项已完成；第 3 项进行中；第 4-6 项仍待�
    `lisp/openclaw-chat.el`、`README.md`、`docs/MELPA.md` 均为
    `https://github.com/liupeitao/openclaw-chat`；`openclaw-chat-pkg.el` 已按
    MELPA 规则移出版本库，由构建时生成。*
-3. ~~在 `melpa/melpa` 提交 recipe（`docs/MELPA.md` 有草稿）。~~ *进行中
-   （2026-12-10）：recipe 分支已推到 `liupeitao/melpa` fork，PR 创建后在此
-   补记 URL 与 CI 状态。*
+3. ~~在 `melpa/melpa` 提交 recipe（`docs/MELPA.md` 有草稿）。~~ *已完成
+   （2026-12-10）：<https://github.com/melpa/melpa/pull/10360>，base `main`，
+   head `liupeitao:add-openclaw-chat`，diff 只新增 `recipes/openclaw-chat`
+   一行；创建时 CI `build` 为 pending。PR 创建不等于评审通过或已上架。*
 4. 等 MELPA review/build，修 CI 报错。
 5. 合并后从干净 Emacs 验证 `M-x package-install openclaw-chat`。
 6. 可选：打签名 tag `v0.1.0` 并写 release note。
@@ -328,8 +329,10 @@ MVP 独立验收总评为 **PASS**，报告：
   connect + `_open-session`，未驱动会话选择交互。
 - **`chat.history` 旧页分页未对真实 Gateway 复核**：代码实现
   `offset`/`nextOffset`，但本轮未做旧页实读。
-- **MELPA CI 未运行**：未创建公开仓库、未提交 recipe、未产生 MELPA CI 结果；
-  不得宣称 MELPA CI 已通过。
+- **MELPA CI 未通过前不得宣称通过**：~~未创建公开仓库、未提交 recipe、未产生
+  MELPA CI 结果；不得宣称 MELPA CI 已通过。~~ *Deprecated 2026-12-10：公开
+  仓库与 recipe PR 已创建（PR #10360），CI `build` 在创建时为 pending；只能
+  按 PR 上的真实结果更新，未出结果前仍不得宣称通过。*
 
 ### 12.5 Git 与发布包
 
@@ -340,7 +343,9 @@ MVP 独立验收总评为 **PASS**，报告：
 
 ~~新 tarball SHA-256：`f60f57ce37c57ad3654072f445a16861aa27e1ea801035dc201ef4e8c65e27a9`。~~
 *Deprecated 2026-12-10：该哈希属旧 tarball；按 MELPA 规则移除 tracked
-`openclaw-chat-pkg.el` 并改为构建时生成后，新 tarball 的 SHA-256 见 §12.7。*
+`openclaw-chat-pkg.el`、改为构建时生成，并在 README 加入公开仓库/PR 状态后，
+最新 `make package` 产物的 SHA-256 为
+`f097e48f1eba3e40c82bfcf1bfbdad2dc370f2d27cbcd415b1d5f14bbbab31f1`。*
 
 ### 12.6 可执行的后续外部动作
 
@@ -349,9 +354,38 @@ MVP 独立验收总评为 **PASS**，报告：
 2. ~~确认默认分支与 README 绝对链接使用的 `master` 一致，或同步更新链接分支。~~
    *已完成（2026-12-10）：默认分支为 `master`。*
 3. ~~在 `melpa/melpa` 提交 recipe：`:fetcher github`, `:repo "liupeitao/openclaw-chat"`,
-   `:files ("lisp/*.el" "README.md" "LICENSE")`。~~ *2026-12-10 修正：按
-   MELPA 当前默认 files spec，recipe 只保留 `:fetcher github` 和 `:repo`，
-   不覆盖 `:files`；PR 创建后补记 URL。*
+   `:files ("lisp/*.el" "README.md" "LICENSE")`。~~ *2026-12-10 已完成：按
+   MELPA 当前默认 files spec，recipe 仅为
+   `(openclaw-chat :fetcher github :repo "liupeitao/openclaw-chat")`；PR
+   <https://github.com/melpa/melpa/pull/10360>。*
 4. 等 MELPA review/build；只按实际 CI 结果更新状态，不预写通过。
 5. 合并后从干净 Emacs 验证 `M-x package-install openclaw-chat`。
 6. 可选：打签名 tag `v0.1.0` 并写 release note。
+
+### 12.7 公开发布与 MELPA 投稿记录（2026-12-10）
+
+- 公开仓库：<https://github.com/liupeitao/openclaw-chat>，public，默认分支
+  `master`，远端 HEAD `4696425e9215a4d6856fa9f6d2ded9d3d0e69870`（本记录提交
+  前；以 `git rev-parse HEAD` 为准）。
+- 公开前审计：tracked 文件 18 个，无 token/私钥/真实会话内容；提交作者均为
+  `liupeitao <56099361+liupeitao@users.noreply.github.com>`；`.test-identity/`、
+  `.test-packages/`、`dist/` 均未入 Git。
+- MELPA recipe 文件：`recipes/openclaw-chat`，内容
+  `(openclaw-chat :fetcher github :repo "liupeitao/openclaw-chat")`。
+- 本地 MELPA 构建（MELPA 仓库 `make` 目标，source commit `4696425`）：
+  `make CONFIG='"(setq package-build-badge-data nil)"' recipes/openclaw-chat`
+  exit 0；产物 `openclaw-chat-20261210.637.tar`，5 个文件（四个 `.el` +
+  生成的 `openclaw-chat-pkg.el`），SHA-256
+  `f84f4343ae2549ad46504402acfdc8dd25513390a01218c0cd21e7e22dc521a6`；
+  `package-install-file` 后 `MELPA-PACKAGE-LOADED ... version=20261210.637`。
+  首次不加 `CONFIG` 时因本机 ImageMagick 字体度量失败在 badge 生成阶段报错，
+  包 tar 已生成但命令 exit 255；按 MELPA 自身提示关闭 badge 后 exit 0。
+- MELPA PR：<https://github.com/melpa/melpa/pull/10360>，base `main`，head
+  `liupeitao:add-openclaw-chat`，head SHA
+  `23f605e99d28983e7921d9924d75982f9a76ca18`，diff 仅新增 recipe 一行；正文
+  attribution footer 恰好 1 次；CI `build` 创建时为 pending。
+- 本地 `make package` 产物：`dist/openclaw-chat-0.1.0.tar`，内容为包根四个
+  `.el`、`README.md`、`LICENSE`、构建时生成的 `openclaw-chat-pkg.el`；SHA-256
+  见 §12.5（README 更新后需重新构建，以最新一次 `make package` 输出为准）。
+- 未完成/需人工：MELPA review 与 CI 最终结论、合并后从干净 Emacs 验证
+  `package-install`、可选的签名 tag `v0.1.0`。
