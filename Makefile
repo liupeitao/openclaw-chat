@@ -49,6 +49,9 @@ package:
 	cp README.md LICENSE openclaw-chat-pkg.el $(PKG_DIR)/
 	cp $(PACKAGE_FILES) $(PKG_DIR)/
 	tar -C dist -cf $(TARBALL) $(PKG_NAME)-$(VERSION)
+	@if tar -xOf $(TARBALL) $(PKG_NAME)-$(VERSION)/README.md | grep -q '](docs/'; then \
+		echo "README.md has relative docs/ links that break inside the tarball"; exit 1; \
+	fi
 	@echo "built $(TARBALL)"
 
 package-test: package

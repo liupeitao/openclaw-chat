@@ -6,7 +6,8 @@
 
 ## 结论
 
-本地 MVP 已收口：代码可字节编译（warnings-as-errors），7 个 ERT 全过，
+本地 MVP 已收口：代码可字节编译（warnings-as-errors），~~7 个 ERT 全过~~
+*2026-12-10 投稿前修正后为 8/8（见 §12）*，
 `package-lint` 与 `checkdoc` 无发现，真实 Gateway 2026.12.7 的
 connect/list/create/send/stream/stop/switch 闭环 `RESULT PASS`，Doom、TUI、
 Xvfb GUI 冒烟均 `PASS`，`make package-test` 在隔离的 `package-user-dir`
@@ -31,6 +32,9 @@ Gateway 停止而中断，没有完成通知。本轮开始时实际落盘的是
 性能测试，本轮均按“先复核、再作为结论”处理：7 个 ERT、GUI/TUI/Doom 和
 性能在本轮重新跑过；`2026.12.6` 的实连是上轮作者记录，本轮 Gateway 已是
 `2026.12.7`，所以只把 2026.12.6 标为沿用上轮证据，另以 2026.12.7 重新实连。
+
+*2026-12-10 投稿前修正注：本节“7 个 ERT”是修正前的历史状态；新增
+`chat-event-delta-append` 回归测试后为 8/8，见 §12。*
 
 ## 2. 本轮实际改动
 
@@ -91,7 +95,7 @@ README 命令表同步。
 用户允许浏览器、原生 buffer 或外部 UI，由实现者按性能/延迟/交互决定。
 最终选择原生 Emacs buffer，理由和测量在 `docs/ARCHITECTURE.md`：
 
-- 1,500 条消息渲染本轮实测 13.45–14.56 ms；10,000 次合并 delta 2.52–2.99 ms；
+- ~~1,500 条消息渲染本轮实测 13.45–14.56 ms；~~ *2026-12-10 作废：`14.56` 没有保留的原始 PERF 行，且区间排除了原始 `14.73`；准确范围见 §7（早期保留值 13.45–14.73 ms）。* 10,000 次合并 delta 早期保留值 2.52–2.99 ms；
 - 无 Web 引擎启动、无第二事件循环，GUI/TUI/daemon/SSH 同一套代码；
 - 键盘优先，transcript 只读、compose 可编辑，不抢当前工作区焦点；
 - 主要延迟来自模型/agent 启动（本轮 live first delta 1.21–4.47 s），
@@ -106,7 +110,7 @@ README 命令表同步。
 | 检查 | 命令 | 结果 | 证据 |
 | --- | --- | --- | --- |
 | 字节编译（warnings-as-errors） | `make compile` | exit 0，无 warning | `/tmp/openclaw-emacs-final-suite2-20261210.log` |
-| ERT | `make test` | 7/7 pass，0 unexpected | 同上 |
+| ERT | `make test` | ~~7/7 pass~~ 8/8 pass（2026-12-10 修正后，0 unexpected） | 同上；新增回归见 §12 |
 | package-lint | `make lint` | `nil` findings | 同上 |
 | checkdoc | `make lint` | `checkdoc clean` | 同上 |
 | 性能 | `make perf` | render 14.01 ms；stream 2.52 ms（范围见 §7） | 同上 |
@@ -154,9 +158,35 @@ PERF render_1500_messages_ms=13.45   # 2026-12-10 复跑 A
 PERF stream_10000_deltas_ms=2.99     # 2026-12-10 复跑 A
 PERF render_1500_messages_ms=14.01   # 2026-12-10 复跑 B
 PERF stream_10000_deltas_ms=2.52     # 2026-12-10 复跑 B
+PERF render_1500_messages_ms=14.19   # 2026-12-10 独立验收（Hamilton build log）
+PERF stream_10000_deltas_ms=2.76     # 2026-12-10 独立验收（Hamilton build log）
 ```
 
-多次复跑范围：render 13.45–14.56 ms，stream 2.52–2.99 ms。live 首 delta
+2026-12-10 投稿前修正后 6 次复跑（同一主机，host load average 最高 15.6）：
+
+```
+PERF render_1500_messages_ms=16.59   # 修正后 1
+PERF render_1500_messages_ms=15.93   # 修正后 2
+PERF render_1500_messages_ms=15.89   # 修正后 3
+PERF render_1500_messages_ms=15.30   # 修正后 4
+PERF render_1500_messages_ms=14.00   # 修正后 5
+PERF render_1500_messages_ms=14.27   # 修正后 6
+PERF stream_10000_deltas_ms=2.76     # 修正后 1
+PERF stream_10000_deltas_ms=4.89     # 修正后 2（高负载异常值）
+PERF stream_10000_deltas_ms=2.80     # 修正后 3
+PERF stream_10000_deltas_ms=2.82     # 修正后 4
+PERF stream_10000_deltas_ms=2.56     # 修正后 5
+PERF stream_10000_deltas_ms=2.68     # 修正后 6
+```
+
+~~多次复跑范围：render 13.45–14.56 ms，stream 2.52–2.99 ms。~~
+*Deprecated 2026-12-10：`14.56` 没有保留的原始 PERF 行，且该区间排除了原始
+`14.73`。准确表述：早期保留运行 render 13.45–14.73 ms、stream 2.52–2.99 ms；
+修正后 6 次运行在主机负载最高 15.6 的条件下为 render 14.00–16.59 ms、
+stream 2.56–4.89 ms。这是单次 batch 采样，不是受控 benchmark 套件，波动来自
+主机调度而非代码改动。*
+
+live 首 delta
 受模型/agent 启动影响很大：上轮 1.38 s / 1.47 s；本轮三次 1.99 s / 2.10 s、
 4.47 s / 4.54 s、1.21 s / 1.29 s。Emacs 侧渲染为亚毫秒级，不是主导项。
 
@@ -167,8 +197,10 @@ PERF stream_10000_deltas_ms=2.52     # 2026-12-10 复跑 B
 - 无 TLS 证书 pinning、无多 Gateway profile、无完整离线队列。
 - 历史分页每次仍渲染一页；超大 session 的翻页成本未做增量优化。
 - 客户端不做 `sessions.delete`（需要 admin scope），测试会话清理走 CLI。
-- `openclaw-chat.el` 的 `URL` 是占位 `https://github.com/lpt/openclaw-chat`，
-  仓库尚未公开；不是已上线地址。
+- ~~`openclaw-chat.el` 的 `URL` 是占位 `https://github.com/lpt/openclaw-chat`，
+  仓库尚未公开；不是已上线地址。~~ *Deprecated 2026-12-10：URL 已统一为
+  `https://github.com/liupeitao/openclaw-chat`；仓库尚未创建/公开，MELPA
+  尚未投稿，所以它仍不是可访问的已上线地址。*
 - `make package-test` 使用本地 `.test-packages/websocket` 作为依赖夹具，
   验证的是包安装/加载，不是从公网 MELPA 全新下载安装。
 - Emacs 29.1 是声明的下限，但本机只有 31.1，未在 29.1 实跑。
@@ -180,11 +212,14 @@ PERF stream_10000_deltas_ms=2.52     # 2026-12-10 复跑 B
 
 ## 9. 公开仓库与 MELPA 剩余外部动作
 
-以下均未完成，也不在本单授权内：
+~~以下均未完成，也不在本单授权内：~~ *2026-12-10 更新：第 2 项本地元数据已
+完成；以下外部动作除该本地元数据外均未完成，也不在本单授权内。*
 
-1. 创建公开源码仓库（GitHub/Gitee），把本地 `master` 历史推上去。
-2. 把 `URL` 占位替换成真实 HTTPS 地址（`lisp/openclaw-chat.el`、
-   `openclaw-chat-pkg.el`、`docs/MELPA.md`）。
+1. 创建公开源码仓库 `liupeitao/openclaw-chat`，把本地 `master` 历史推上去。
+2. ~~把 `URL` 占位替换成真实 HTTPS 地址（`lisp/openclaw-chat.el`、
+   `openclaw-chat-pkg.el`、`docs/MELPA.md`）。~~ *本地已完成（2026-12-10）：
+   三处均为 `https://github.com/liupeitao/openclaw-chat`；需第 1 项完成后 URL
+   才可访问。*
 3. 在 `melpa/melpa` 提交 recipe（`docs/MELPA.md` 有草稿）。
 4. 等 MELPA review/build，修 CI 报错。
 5. 合并后从干净 Emacs 验证 `M-x package-install openclaw-chat`。
@@ -192,7 +227,10 @@ PERF stream_10000_deltas_ms=2.52     # 2026-12-10 复跑 B
 
 当前 `git remote -v` 为空；没有推送、PR、评论或发布动作。
 
-## 10. Git、产物与工作树
+## 10. Git、产物与工作树（投稿前修正前的历史快照）
+
+*2026-12-10 注：本节 HEAD 和 tarball 哈希是独立验收对象 `58026a4` 的旧快照；
+投稿前修正后的新 HEAD、测试汇总和新 SHA-256 见 §12。*
 
 - 分支：`master`
 - MVP 主体提交：`e66db97195545da59b191ddd02f630be46c9b871`
@@ -210,3 +248,94 @@ PERF stream_10000_deltas_ms=2.52     # 2026-12-10 复跑 B
 
 本地 MVP 无阻塞。剩余事项都是外部动作（公开仓库、MELPA 提交与 CI），
 以及“在 Emacs 29.1 上实跑”这一未验证项；没有把未验证项写成通过。
+
+## 12. 独立验收与投稿前修正记录（2026-12-10）
+
+### 12.1 独立验收结论
+
+Hamilton 对固定 HEAD `58026a4acbdaa6e0873bbfa49b319eaf4a986a43` 的本地
+MVP 独立验收总评为 **PASS**，报告：
+`/home/liupeitao/.openclaw/workspace-hamilton/reports/2026-12-10-openclaw-emacs-mvp-acceptance.md`，
+证据目录同目录下 `openclaw-emacs-20261210-evidence/`。阻断本地 MVP 的问题为
+无；投稿前应修正的非阻断问题为 abort 文档不一致、性能区间证据不足、live
+长文本 delta 覆盖偏弱，另有 tarball 文档链接、Doom identity 默认路径、维护者
+元数据、`openclaw-chat-open` 交互驱动等次要项。
+
+### 12.2 已修正项
+
+1. **abort 文档**：README 原称 `chat.abort` / `sessions.abort` fallback，代码
+   实际只调用 `chat.abort`（`lisp/openclaw-chat-ui.el` 的
+   `openclaw-chat-stop`）。已保留旧句并标 2026-12-10 作废，改为“只调用
+   `chat.abort`，未实现 fallback”；未扩大 MVP 去实现 fallback。
+2. **性能证据**：撤下无原始日志支撑的 `14.56` 上界，保留原始 `14.73`，补齐
+   独立验收日志中的 `14.19` / `2.76`，并记录修正后 6 次复跑（host load
+   average 最高 15.6）的 render 14.00–16.59 ms、stream 2.56–4.89 ms。准确
+   口径见 §7；不再把 `13.45–14.56` 写成完整区间。
+3. **delta 回归测试**：新增 ERT `openclaw-chat-test-chat-event-delta-append`，
+   直接覆盖“两个无 `message` 的 delta 追加 → `replace:true` 权威替换 →
+   `final` message 快照”的事件路径，吸收 Hamilton 的独立 `delta-check`。
+   ERT 由 7 个增至 8 个；没有把 `delta_bytes=1` 的 live 结果写成“长文本实时
+   逐段流式已验证”。
+4. **tarball README 链接**：README 中 `docs/MELPA.md`、
+   `docs/ARCHITECTURE.md` 改为指向 `https://github.com/liupeitao/openclaw-chat`
+   的绝对 URL；`make package` 新增检查，tarball 内 README 若含 `](docs/`
+   相对链接则失败。`docs/` 仍不进入 tarball。
+5. **Doom identity 默认路径**：README 表格和 `openclaw-chat.el` Commentary
+   不再写死 `~/.emacs.d`；注明默认值由 `locate-user-emacs-file` 计算，vanilla
+   为 `~/.emacs.d/openclaw-chat/identity.pem`，Doom 实测为
+   `~/.config/emacs/.local/cache/openclaw-chat/identity.pem`。
+6. **维护者元数据**：`lisp/openclaw-chat.el` 和 `openclaw-chat-pkg.el` 使用已验证
+   的公开 GitHub 身份 `PTliu <56099361+liupeitao@users.noreply.github.com>`；
+   未使用其他私人邮箱。
+7. **URL 统一**：`lisp/openclaw-chat.el`、`openclaw-chat-pkg.el`、`README.md`、
+   `docs/MELPA.md` 的目标 URL 均改为 `https://github.com/liupeitao/openclaw-chat`；
+   所有材料仍明确“仓库尚未公开、MELPA 尚未投稿”。
+
+### 12.3 修正后验证
+
+全部在本机实跑（GNU Emacs 31.1、`websocket` 20260301.157、
+`package-lint` 20260903.2119）：
+
+| 检查 | 命令 | 结果 |
+| --- | --- | --- |
+| 字节编译 | `make compile` | exit 0，无 warning |
+| ERT | `make test` | 8/8 pass，0 unexpected |
+| package-lint + checkdoc | `make lint` | `nil` findings，`checkdoc clean` |
+| 性能 | `make perf` | exit 0；值见 §7 |
+| 打包 | `make package` | `dist/openclaw-chat-0.1.0.tar`，README 相对 docs 链接检查通过 |
+| 隔离安装并加载 | `make package-test` | `PACKAGE-LOADED ... version=0.1.0` |
+
+本轮日志：`/tmp/openclaw-emacs-postfix-20261210/build.log`（compile/test/lint）、
+`/tmp/openclaw-emacs-postfix-20261210/package-final2.log`（package/package-test）。
+
+### 12.4 仍保留的限制
+
+- **live 长文本增量流未验证**：live 运行只收到短回复（`delta_bytes` 1–5），
+  首帧带 `message` 快照；不能外推为长文本 token 级 append 已实连验证。
+- **Emacs 29.1 未实跑**：本机只有 31.1，29.1 仍是声明下限。
+- **Doom straight recipe 未验证**：只验证了 `load-path` 加载，未验证
+  `package! :recipe` 的 straight 构建产物。
+- **`M-x openclaw-chat-open` 未做端到端交互驱动**：TUI/GUI 冒烟直接调用
+  connect + `_open-session`，未驱动会话选择交互。
+- **`chat.history` 旧页分页未对真实 Gateway 复核**：代码实现
+  `offset`/`nextOffset`，但本轮未做旧页实读。
+- **MELPA CI 未运行**：未创建公开仓库、未提交 recipe、未产生 MELPA CI 结果；
+  不得宣称 MELPA CI 已通过。
+
+### 12.5 Git 与发布包
+
+修正后的本地提交和最终 HEAD 以提交后的 `git rev-parse HEAD` 为准；本报告提交后
+工作树应为 clean。发布包仍为 `dist/openclaw-chat-0.1.0.tar`，内容为包根四个
+`.el`、`README.md`、`LICENSE`、`openclaw-chat-pkg.el`（7 个文件）。
+
+新 tarball SHA-256：`f60f57ce37c57ad3654072f445a16861aa27e1ea801035dc201ef4e8c65e27a9`。
+
+### 12.6 可执行的后续外部动作
+
+1. 在 GitHub 创建 `liupeitao/openclaw-chat` 公开仓库，推送本地 `master`。
+2. 确认默认分支与 README 绝对链接使用的 `master` 一致，或同步更新链接分支。
+3. 在 `melpa/melpa` 提交 recipe：`:fetcher github`, `:repo "liupeitao/openclaw-chat"`,
+   `:files ("lisp/*.el" "README.md" "LICENSE")`。
+4. 等 MELPA review/build；只按实际 CI 结果更新状态，不预写通过。
+5. 合并后从干净 Emacs 验证 `M-x package-install openclaw-chat`。
+6. 可选：打签名 tag `v0.1.0` 并写 release note。

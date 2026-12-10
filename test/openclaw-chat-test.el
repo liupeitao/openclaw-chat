@@ -116,6 +116,40 @@
     (openclaw-chat--stream-flush)
     (should (equal (how-many "PONG-OK") 1))))
 
+(ert-deftest openclaw-chat-test-chat-event-delta-append ()
+  "Message-less deltas append; replace and final snapshots are authoritative."
+  (openclaw-chat-test--with-chat-buffer
+    (dolist (delta '("Hel" "lo"))
+      (openclaw-chat--handle-chat-event
+       (list (cons 'sessionKey "agent:test:main")
+             (cons 'state "delta")
+             (cons 'runId "run-2")
+             (cons 'deltaText delta))))
+    (openclaw-chat--stream-flush)
+    (should (string-match-p "Hello" (buffer-string)))
+    (openclaw-chat--handle-chat-event
+     (list (cons 'sessionKey "agent:test:main")
+           (cons 'state "delta")
+           (cons 'runId "run-2")
+           (cons 'deltaText "Hello world")
+           (cons 'replace t)))
+    (openclaw-chat--stream-flush)
+    (should (string-match-p "Hello world" (buffer-string)))
+    (should (= 1 (how-many "Hello world")))
+    (openclaw-chat--handle-chat-event
+     (list (cons 'sessionKey "agent:test:main")
+           (cons 'state "final")
+           (cons 'runId "run-2")
+           (cons 'message
+                 (list (cons 'role "assistant")
+                       (cons 'content
+                             (list (list (cons 'type "text")
+                                         (cons 'text "Hello world!"))))))))
+    (openclaw-chat--stream-flush)
+    (should (string-match-p "Hello world!" (buffer-string)))
+    (should (= 1 (how-many "Hello world!")))
+    (should-not (string-match-p "Hello world world" (buffer-string)))))
+
 (ert-deftest openclaw-chat-test-identity-sign-verify ()
   "Generated Ed25519 identity signs a payload that OpenSSL verifies."
   (let* ((dir (make-temp-file "openclaw-chat-test-" t))

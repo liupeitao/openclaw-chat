@@ -145,9 +145,15 @@ choice is native Emacs text.
 
 | Option | Latency / responsiveness | Interaction | Maintenance |
 | --- | --- | --- | --- |
-| Native Emacs buffer (chosen) | Appends at markers; 1,500-message render measured at **14.7 ms** (13.45–14.56 ms on 2026-12-10), 10,000 coalesced deltas at **2.8 ms** (2.52–2.99 ms on 2026-12-10); no web engine startup | Keyboard-first, works in GUI/TUI/daemon/SSH, read-only transcript plus editable compose | Small Elisp surface; depends on `websocket` and OpenSSL only |
+| Native Emacs buffer (chosen) | Appends at markers; 1,500-message render measured at **14.7 ms** (retained 2026-12-10 runs: 13.45–14.73 ms), 10,000 coalesced deltas at **2.8 ms** (2.52–2.99 ms on early 2026-12-10 runs); no web engine startup | Keyboard-first, works in GUI/TUI/daemon/SSH, read-only transcript plus editable compose | Small Elisp surface; depends on `websocket` and OpenSSL only |
 | Embedded browser (WebKit/CEF) | Adds a web engine process, HTML/CSS/JS startup, and a second event loop; memory and first-paint costs are much larger | Rich HTML/markdown fidelity, but focus/keyboard integration is awkward in Emacs | Native module or xwidgets availability, platform packaging, security surface |
 | External web UI | Browser rendering is fast after load, but requires context switching and a separate window/tab | Best fidelity, but not keyboard-first inside Emacs | No Emacs packaging; already exists as OpenClaw Control UI |
+
+*Corrected 2026-12-10:* ~~13.45–14.56 ms~~ had no retained raw `14.56` line
+and excluded the original `14.73` value.  Retained early runs span
+13.45–14.73 ms.  Six post-fix re-runs on the same host measured 14.00–16.59 ms
+while the host load average reached 15.6; the spread is host scheduling, not a
+code change.  The benchmark is single-shot, not a controlled suite.
 
 The native choice directly targets the user's stated priority: fluency and
 interaction inside Emacs.  The measured Emacs-side work is negligible compared
@@ -182,7 +188,8 @@ directly and keeps the CLI only as a fallback for administrative cleanup.
 - Supporting 27/28 would add compatibility branches for JSON and timer behavior
   without evidence that the target environments need it.
 - Tested on Emacs 31.1 (vanilla GUI, TUI, and Doom).  Doom itself requires a
-  recent Emacs; 29.1 is a conservative floor.
+  recent Emacs; 29.1 is a conservative floor.  Emacs 29.1 itself has not been
+  available on the test machine, so the declared floor remains unverified.
 
 ## 8. Security and permission boundary
 
@@ -198,9 +205,12 @@ directly and keeps the CLI only as a fallback for administrative cleanup.
 
 ## 9. Verification summary
 
-- Unit tests: 7 ERT tests (`make test`), including v3 payload order, JSON
+- Unit tests: 8 ERT tests (`make test`), including v3 payload order, JSON
   object/array encoding, content extraction, stream append/replace/final,
-  history rendering, duplicate-delta prevention, and OpenSSL sign/verify.
+  message-less delta append plus replace/final authority, history rendering,
+  duplicate-delta prevention, and OpenSSL sign/verify.
+  *Deprecated 2026-12-10:* ~~7 ERT tests~~ — one regression test
+  (`chat-event-delta-append`) was added after the independent acceptance.
 - Live integration: `test/live/live-test.el` connects to the real Gateway,
   creates a labelled session, sends a prompt, observes multiple chat delta
   frames and a final, stops a second run, switches sessions, and exits PASS.
@@ -212,8 +222,11 @@ directly and keeps the CLI only as a fallback for administrative cleanup.
 - Doom: package loaded and live-connected under Doom's actual `early-init.el` +
   `~/.config/doom/init.el` in batch (`DOOM-PACKAGE-OK`, `DOOM-LIVE
   state=connected version=2026.12.7`, 2026-12-10).
-- Performance: `test/perf/perf-test.el` produced the numbers above; the
-  2026-12-10 re-runs measured 13.45–14.56 ms and 2.52–2.99 ms.
+- Performance: `test/perf/perf-test.el` produced the numbers above.  Retained
+  early 2026-12-10 runs measured 13.45–14.73 ms and 2.52–2.99 ms.  Six post-fix
+  runs under a host load average of 15.6 measured 14.00–16.59 ms and
+  2.56–4.89 ms.  ~~13.45–14.56 ms~~ is deprecated: it had no retained raw
+  `14.56` line and excluded the original 14.73 ms.
 - Packaging: byte-compile clean with warnings-as-errors, `package-lint` clean,
   `checkdoc` no findings for the package files, and `make package-test`
   installs `dist/openclaw-chat-0.1.0.tar` into an isolated `package-user-dir`

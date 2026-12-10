@@ -9,8 +9,10 @@ The package is designed for both vanilla Emacs and Doom Emacs.  It has no
 browser or Electron dependency: the UI is a plain Emacs buffer, so it works in
 GUI and TUI frames, over SSH, and inside a daemon.
 
-Status: **MVP, not yet published on MELPA**.  The source currently lives in a
-local Git repository with no public remote.  See [docs/MELPA.md](docs/MELPA.md)
+Status: **MVP; not yet published and not submitted to MELPA**.  The intended
+public home is <https://github.com/liupeitao/openclaw-chat>, but that repository
+has not been created or pushed yet, and the package is not in any archive.  See
+[docs/MELPA.md](https://github.com/liupeitao/openclaw-chat/blob/master/docs/MELPA.md)
 for the release checklist and the remaining external actions.
 
 ## Features
@@ -20,7 +22,9 @@ for the release checklist and the remaining external actions.
 - Discover sessions (`sessions.list`), create sessions (`sessions.create`), and
   switch between them without restarting Emacs.
 - Send messages (`chat.send`) and render streamed `chat` events incrementally.
-- Stop the active run (`chat.abort` / `sessions.abort` fallback).
+- Stop the active run (`chat.abort`).  ~~`chat.abort` / `sessions.abort`
+  fallback.~~ *Deprecated 2026-12-10: the client only calls `chat.abort`; no
+  `sessions.abort` fallback is implemented.*
 - Load older history pages (`chat.history` with `offset`), keeping long
   conversations usable.
 - Readable status: connection state, Gateway version, current session, active
@@ -31,7 +35,8 @@ for the release checklist and the remaining external actions.
 
 ## Requirements
 
-- GNU Emacs **29.1 or later** (tested with 31.1, GUI and TUI).
+- GNU Emacs **29.1 or later** (tested with 31.1, GUI and TUI; 29.1 is the
+  declared floor and has not been run on this machine).
 - [`websocket`](https://melpa.org/#/websocket) (tested with the current MELPA
   release).
 - OpenSSL 3 or later on `PATH` (used only for Ed25519 key generation and
@@ -123,13 +128,18 @@ Useful options:
 | `openclaw-chat-config-file` | `~/.openclaw/openclaw.json` | Local config used for URL/token discovery |
 | `openclaw-chat-gateway-url` | nil (auto) | WebSocket URL |
 | `openclaw-chat-gateway-token` | nil (auto) | Shared token/password |
-| `openclaw-chat-identity-file` | `~/.emacs.d/openclaw-chat/identity.pem` | Ed25519 device key (created mode 0600) |
+| `openclaw-chat-identity-file` | `(locate-user-emacs-file "openclaw-chat/identity.pem")` — vanilla Emacs `~/.emacs.d/openclaw-chat/identity.pem`; Doom Emacs `~/.config/emacs/.local/cache/openclaw-chat/identity.pem` | Ed25519 device key (created mode 0600) |
 | `openclaw-chat-default-agent` | nil | Agent id for new sessions |
 | `openclaw-chat-history-limit` | 50 | Messages loaded on open / per older page |
 | `openclaw-chat-stream-flush-interval` | 0.05 | Seconds between streamed transcript flushes |
 | `openclaw-chat-auto-reconnect` | t | Reconnect after unexpected close |
 | `openclaw-chat-request-timeout` | 30 | RPC timeout in seconds |
 | `openclaw-chat-debug` | nil | Log protocol events to `*OpenClaw Chat Log*` |
+
+~~`openclaw-chat-identity-file` defaults to the fixed path
+`~/.emacs.d/openclaw-chat/identity.pem`.~~ *Deprecated 2026-12-10: the default
+is computed with `locate-user-emacs-file`, so it follows
+`user-emacs-directory`; the Doom value above was measured on 2026-12-10.*
 
 The first connection creates an Ed25519 key at `openclaw-chat-identity-file`
 (mode 0600).  The device id is the SHA-256 of the raw public key, as required by
@@ -176,10 +186,29 @@ The package avoids the two common Emacs chat bottlenecks:
 
 Reproducible microbenchmarks (Emacs 31.1, lptos, batch mode):
 
+> ~~PERF render_1500_messages_ms=14.73   ; 2026-12-10 re-runs: 13.45-14.56~~
+> ~~PERF stream_10000_deltas_ms=2.78     ; 2026-12-10 re-runs: 2.52-2.99~~
+
+*Deprecated 2026-12-10: the `14.56` upper bound had no retained raw `PERF`
+line, and it excluded the recorded original `14.73` value.  Raw retained runs
+are listed below; no number is rounded into an interval without its log.*
+
 ```
-PERF render_1500_messages_ms=14.73   ; 2026-12-10 re-runs: 13.45-14.56
-PERF stream_10000_deltas_ms=2.78     ; 2026-12-10 re-runs: 2.52-2.99
+PERF render_1500_messages_ms=14.73   ; original
+PERF render_1500_messages_ms=13.45   ; 2026-12-10 re-run A
+PERF render_1500_messages_ms=14.01   ; 2026-12-10 re-run B
+PERF render_1500_messages_ms=14.19   ; 2026-12-10 independent re-run
+PERF stream_10000_deltas_ms=2.78     ; original
+PERF stream_10000_deltas_ms=2.99     ; 2026-12-10 re-run A
+PERF stream_10000_deltas_ms=2.52     ; 2026-12-10 re-run B
+PERF stream_10000_deltas_ms=2.76     ; 2026-12-10 independent re-run
 ```
+
+The retained early runs span **13.45–14.73 ms** for render and
+**2.52–2.99 ms** for 10,000 coalesced deltas.  Six post-fix re-runs on the same
+host measured 14.00–16.59 ms and 2.56–4.89 ms while the host load average
+reached 15.6; that spread tracks host scheduling, not a code change.  These are
+single-shot batch measurements, not a controlled benchmark suite.
 
 Live test on loopback (original OpenClaw 2026.12.6 run, then three 2026-12-10
 re-runs against 2026.12.7):
@@ -192,9 +221,15 @@ INFO first_delta_ms=1214.2 final_ms=1286.7 delta_count=2 delta_bytes=1  ; 2026-1
 ```
 
 The first-delta spread (1.21 s to 4.47 s) is dominated by model/agent startup
-for the selected agent; the Emacs-side rendering is sub-millisecond.  See
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the measurement method and the
-native-vs-browser trade-off.
+for the selected agent; the Emacs-side rendering is sub-millisecond.  These
+live runs used short replies (`delta_bytes` 1–5), and the first text frame
+carried a complete `message` snapshot.  They therefore verify
+connect/list/create/send/final/abort/switch, **not** long-reply, token-by-token
+incremental append from the real Gateway.  The append/replace/final reducer is
+covered by ERT (`stream-reducer` and `chat-event-delta-append`); a long-text
+live stream remains unverified.  See
+[docs/ARCHITECTURE.md](https://github.com/liupeitao/openclaw-chat/blob/master/docs/ARCHITECTURE.md)
+for the measurement method and the native-vs-browser trade-off.
 
 ## Security
 
@@ -241,13 +276,20 @@ use an absolute `openclaw-chat-config-file`.
 - No TLS certificate pinning or multi-gateway profile manager.
 - History pagination uses the Gateway's `offset`/`nextOffset`; extremely large
   sessions still cost one page render per request.
+- Older `chat.history` pages have not been read from a real Gateway in the
+  final acceptance; the rendering path is unit-tested, but the live older-page
+  path remains unverified.
+- The Doom `package! :recipe` example has not been verified against a real
+  straight build; the tested Doom path is `load-path` loading.
+- The interactive session chooser behind `M-x openclaw-chat-open` has not been
+  driven end-to-end by the automated TUI/GUI smoke tests.
 
 ## Development
 
 ```bash
 make deps         # install websocket + package-lint into .test-packages
 make compile      # byte-compile with warnings as errors
-make test         # 7 ERT unit tests (no Gateway required)
+make test         # 8 ERT unit tests (no Gateway required; 7 before 2026-12-10)
 make perf         # reproducible microbenchmarks
 make lint         # package-lint (all four files) + checkdoc
 make test-live    # real Gateway integration test (requires a running Gateway)
@@ -261,8 +303,11 @@ they are missing.  On an offline machine, place unpacked package directories
 there manually or override `WEBSOCKET_DIR`/`PACKAGE_LINT_DIR` on the `make`
 command line.
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for protocol details and
-design decisions, and [docs/MELPA.md](docs/MELPA.md) for release materials.
+See
+[docs/ARCHITECTURE.md](https://github.com/liupeitao/openclaw-chat/blob/master/docs/ARCHITECTURE.md)
+for protocol details and design decisions, and
+[docs/MELPA.md](https://github.com/liupeitao/openclaw-chat/blob/master/docs/MELPA.md)
+for release materials.
 
 ## License
 
