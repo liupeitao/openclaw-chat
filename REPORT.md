@@ -11,8 +11,10 @@
 `package-lint` 与 `checkdoc` 无发现，真实 Gateway 2026.12.7 的
 connect/list/create/send/stream/stop/switch 闭环 `RESULT PASS`，Doom、TUI、
 Xvfb GUI 冒烟均 `PASS`，`make package-test` 在隔离的 `package-user-dir`
-中安装并加载 `openclaw-chat 0.1.0` 成功。公开仓库和 MELPA 仍未提交，本文
-不把任何占位 URL 或 MELPA 状态说成已上线。
+中安装并加载 `openclaw-chat 0.1.0` 成功。~~公开仓库和 MELPA 仍未提交，本文
+不把任何占位 URL 或 MELPA 状态说成已上线。~~ *2026-12-10 更新：源码仓库已
+公开为 `https://github.com/liupeitao/openclaw-chat`，MELPA recipe 投稿正在
+进行；PR 未合并前不把 MELPA 状态说成已上线。*
 
 ## 1. 恢复的上轮状态与中断
 
@@ -210,22 +212,29 @@ live 首 delta
   `sub2api-xiaoxi/qwen3.8-flash-next`，可通过环境变量覆盖；依赖本机
   Gateway 配置。
 
-## 9. 公开仓库与 MELPA 剩余外部动作
+## 9. 公开仓库与 MELPA 外部动作
 
-~~以下均未完成，也不在本单授权内：~~ *2026-12-10 更新：第 2 项本地元数据已
-完成；以下外部动作除该本地元数据外均未完成，也不在本单授权内。*
+~~以下均未完成，也不在本单授权内：~~ *2026-12-10 更新：本单已授权公开仓库与
+MELPA 投稿。第 1、2 项已完成；第 3 项进行中；第 4-6 项仍待外部评审或后续
+动作。*
 
-1. 创建公开源码仓库 `liupeitao/openclaw-chat`，把本地 `master` 历史推上去。
+1. ~~创建公开源码仓库 `liupeitao/openclaw-chat`，把本地 `master` 历史推上去。~~
+   *已完成（2026-12-10）：公开仓库已创建并推送 `master`。*
 2. ~~把 `URL` 占位替换成真实 HTTPS 地址（`lisp/openclaw-chat.el`、
-   `openclaw-chat-pkg.el`、`docs/MELPA.md`）。~~ *本地已完成（2026-12-10）：
-   三处均为 `https://github.com/liupeitao/openclaw-chat`；需第 1 项完成后 URL
-   才可访问。*
-3. 在 `melpa/melpa` 提交 recipe（`docs/MELPA.md` 有草稿）。
+   `openclaw-chat-pkg.el`、`docs/MELPA.md`）。~~ *已完成（2026-12-10）：
+   `lisp/openclaw-chat.el`、`README.md`、`docs/MELPA.md` 均为
+   `https://github.com/liupeitao/openclaw-chat`；`openclaw-chat-pkg.el` 已按
+   MELPA 规则移出版本库，由构建时生成。*
+3. ~~在 `melpa/melpa` 提交 recipe（`docs/MELPA.md` 有草稿）。~~ *进行中
+   （2026-12-10）：recipe 分支已推到 `liupeitao/melpa` fork，PR 创建后在此
+   补记 URL 与 CI 状态。*
 4. 等 MELPA review/build，修 CI 报错。
 5. 合并后从干净 Emacs 验证 `M-x package-install openclaw-chat`。
 6. 可选：打签名 tag `v0.1.0` 并写 release note。
 
-当前 `git remote -v` 为空；没有推送、PR、评论或发布动作。
+~~当前 `git remote -v` 为空；没有推送、PR、评论或发布动作。~~
+*Deprecated 2026-12-10：`origin` 已指向 `liupeitao/openclaw-chat`，已推送；
+MELPA PR 正在创建。*
 
 ## 10. Git、产物与工作树（投稿前修正前的历史快照）
 
@@ -325,17 +334,24 @@ MVP 独立验收总评为 **PASS**，报告：
 ### 12.5 Git 与发布包
 
 修正后的本地提交和最终 HEAD 以提交后的 `git rev-parse HEAD` 为准；本报告提交后
-工作树应为 clean。发布包仍为 `dist/openclaw-chat-0.1.0.tar`，内容为包根四个
-`.el`、`README.md`、`LICENSE`、`openclaw-chat-pkg.el`（7 个文件）。
+工作树应为 clean。发布包为 `dist/openclaw-chat-0.1.0.tar`，内容为包根四个
+`.el`、`README.md`、`LICENSE` 和构建时生成的 `openclaw-chat-pkg.el`（7 个
+文件）。
 
-新 tarball SHA-256：`f60f57ce37c57ad3654072f445a16861aa27e1ea801035dc201ef4e8c65e27a9`。
+~~新 tarball SHA-256：`f60f57ce37c57ad3654072f445a16861aa27e1ea801035dc201ef4e8c65e27a9`。~~
+*Deprecated 2026-12-10：该哈希属旧 tarball；按 MELPA 规则移除 tracked
+`openclaw-chat-pkg.el` 并改为构建时生成后，新 tarball 的 SHA-256 见 §12.7。*
 
 ### 12.6 可执行的后续外部动作
 
-1. 在 GitHub 创建 `liupeitao/openclaw-chat` 公开仓库，推送本地 `master`。
-2. 确认默认分支与 README 绝对链接使用的 `master` 一致，或同步更新链接分支。
-3. 在 `melpa/melpa` 提交 recipe：`:fetcher github`, `:repo "liupeitao/openclaw-chat"`,
-   `:files ("lisp/*.el" "README.md" "LICENSE")`。
+1. ~~在 GitHub 创建 `liupeitao/openclaw-chat` 公开仓库，推送本地 `master`。~~
+   *已完成（2026-12-10）。*
+2. ~~确认默认分支与 README 绝对链接使用的 `master` 一致，或同步更新链接分支。~~
+   *已完成（2026-12-10）：默认分支为 `master`。*
+3. ~~在 `melpa/melpa` 提交 recipe：`:fetcher github`, `:repo "liupeitao/openclaw-chat"`,
+   `:files ("lisp/*.el" "README.md" "LICENSE")`。~~ *2026-12-10 修正：按
+   MELPA 当前默认 files spec，recipe 只保留 `:fetcher github` 和 `:repo`，
+   不覆盖 `:files`；PR 创建后补记 URL。*
 4. 等 MELPA review/build；只按实际 CI 结果更新状态，不预写通过。
 5. 合并后从干净 Emacs 验证 `M-x package-install openclaw-chat`。
 6. 可选：打签名 tag `v0.1.0` 并写 release note。

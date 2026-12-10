@@ -9,11 +9,21 @@ The package is designed for both vanilla Emacs and Doom Emacs.  It has no
 browser or Electron dependency: the UI is a plain Emacs buffer, so it works in
 GUI and TUI frames, over SSH, and inside a daemon.
 
-Status: **MVP; not yet published and not submitted to MELPA**.  The intended
-public home is <https://github.com/liupeitao/openclaw-chat>, but that repository
-has not been created or pushed yet, and the package is not in any archive.  See
+Status: **MVP; source published on GitHub; MELPA recipe submission in
+progress**.  The public repository is
+<https://github.com/liupeitao/openclaw-chat>.  The package is **not on MELPA
+yet**: the recipe pull request is being opened now, and an open PR is not an
+accepted package.  See
 [docs/MELPA.md](https://github.com/liupeitao/openclaw-chat/blob/master/docs/MELPA.md)
-for the release checklist and the remaining external actions.
+for the current submission state and remaining external actions.
+
+~~Status: **MVP; not yet published and not submitted to MELPA**.  The intended
+public home is <https://github.com/liupeitao/openclaw-chat>, but that repository
+has not been created or pushed yet, and the package is not in any archive.~~
+*Deprecated 2026-12-10:* the source repository was made public on 2026-12-10;
+the local-only status above is no longer true.  MELPA submission was still in
+progress at that moment, so this is not a claim that MELPA accepted the
+package.
 
 ## Features
 
@@ -85,6 +95,10 @@ Once the package is accepted by MELPA:
 ```
 M-x package-install RET openclaw-chat RET
 ```
+
+As of 2026-12-10 the package is **not yet installable from MELPA**; the recipe
+is under submission and only becomes installable after MELPA merges it and
+builds the archive.
 
 ### Doom Emacs
 

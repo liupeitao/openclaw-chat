@@ -46,8 +46,9 @@ deps:
 package:
 	rm -rf $(PKG_DIR)
 	mkdir -p $(PKG_DIR)
-	cp README.md LICENSE openclaw-chat-pkg.el $(PKG_DIR)/
+	cp README.md LICENSE $(PKG_DIR)/
 	cp $(PACKAGE_FILES) $(PKG_DIR)/
+	$(EMACS) -Q --batch --eval '(progn (require (quote package)) (with-temp-buffer (insert-file-contents "lisp/$(PKG_NAME).el") (package-generate-description-file (package-buffer-info) "$(PKG_DIR)/$(PKG_NAME)-pkg.el")))'
 	tar -C dist -cf $(TARBALL) $(PKG_NAME)-$(VERSION)
 	@if tar -xOf $(TARBALL) $(PKG_NAME)-$(VERSION)/README.md | grep -q '](docs/'; then \
 		echo "README.md has relative docs/ links that break inside the tarball"; exit 1; \
