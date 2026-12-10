@@ -107,7 +107,7 @@ Gateway 停止而中断，没有完成通知。本轮开始时实际落盘的是
 | checkdoc | `make lint` | `checkdoc clean` | 同上 |
 | 性能 | `make perf` | render 13.45 ms；stream 2.99 ms | 同上 |
 | 打包 | `make package` | `dist/openclaw-chat-0.1.0.tar` | 同上 |
-| 隔离安装并加载 | `make package-test` | `PACKAGE-LOADED ... version=0.1.0` | 同上 |
+| 隔离安装并加载 | `make package-test` | `PACKAGE-LOADED ... version=0.1.0` | 同上；最终文档修正后复跑：`/tmp/openclaw-emacs-package-test-final-20261210.log` |
 | 真实 Gateway 闭环 | `make test-live` | `RESULT PASS`，Gateway 2026.12.7 | `/tmp/openclaw-emacs-live-20261210.log` |
 | TUI 冒烟 | tmux + `emacs -Q -nw -l test/ui/ui-smoke.el` | `STATUS PASS` | `/tmp/openclaw-chat-tui-20261210.txt` |
 | GUI 冒烟 | Xvfb `:98` + `test/ui/ui-smoke.el` | `STATUS PASS`，截图可见 chat buffer/PONG-OK | `/tmp/openclaw-chat-gui-20261210.txt`、`/tmp/openclaw-chat-gui-20261210.png` |
@@ -192,7 +192,7 @@ PERF stream_10000_deltas_ms=2.99     # 2026-12-10 复跑
 - 代码提交：`e66db97195545da59b191ddd02f630be46c9b871`
 - 工作树：本报告提交后应为 clean；`git status --short` 无输出。
 - 发布包：`dist/openclaw-chat-0.1.0.tar`
-  - SHA-256：`c460a3cab04800ebdd310427e2c6990770e2d2cefdcb8aaf8205b9b11609e1a3`
+  - SHA-256：`21ec781f856729e018fdbaceda0830834db8c5cd2e1c305edb255fd3ea712670`
   - 内容：包根四个 `.el`、`README.md`、`LICENSE`、`openclaw-chat-pkg.el`
 - 测试身份/依赖缓存：`.test-identity/`、`.test-packages/` 均被忽略；
   本轮结束后 `.test-identity/` 已删除，`make test-live` 会按需重建。
