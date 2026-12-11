@@ -23,7 +23,10 @@ Public commands (all autoloaded):
   and the configuration the Gateway reports.
 - `openclaw-chat-send`, `openclaw-chat-stop` — the core chat loop.
 - `openclaw-chat-load-older`, `openclaw-chat-reconnect`,
-  `openclaw-chat-status`, `openclaw-chat-diagnose`, `openclaw-chat-disconnect`.
+  `openclaw-chat-refresh`, `openclaw-chat-status`, `openclaw-chat-diagnose`,
+  `openclaw-chat-disconnect`.
+- `openclaw-chat-sessions-refresh`, `openclaw-chat-sessions-open`,
+  `openclaw-chat-sessions-back` — explicit session-list actions.
 
 Internal modules are split so the protocol layer can be tested without a UI:
 
@@ -195,9 +198,10 @@ editable compose area
 - History is rendered once.  Older pages are inserted at `point-min` without
   re-rendering existing messages.
 - The header line is a buffer-local string evaluated by `header-line-format`,
-  updated on state/phase/run changes; it does not touch the transcript.  It
-  shows the model reported by `sessions.describe` for the open session, not the
-  model this client asked for.
+  updated on state/phase/run changes.  It reports connection, current session,
+  input state, run, and phase without touching the transcript.  It also shows
+  the model reported by `sessions.describe` for the open session, not the model
+  this client asked for.
 - Agent and model selection uses `completing-read` over Gateway data:
   `openclaw-chat--read-agent` offers the `agents.list` roster plus an explicit
   "Gateway default" entry, and `openclaw-chat--read-model` offers the selectable
@@ -207,6 +211,17 @@ editable compose area
 - `openclaw-chat-set-model` patches the current session and re-reads it; when the
   Gateway refuses the change, or the selection is locked, the failure is shown
   and `openclaw-chat-derive-session` is offered instead of a fake success.
+- The compose prompt reports `idle · ready`, `sending`, `running`, `stopping`,
+  or `error · retry` and lists the local send, stop, list, switch, refresh, and
+  command-prefix keys.  The editable area begins after a writable blank line,
+  so the prompt remains read-only while typed text remains editable.
+- The session table marks the current session and places `RET`, `C-m`, `TAB`,
+  `o`, `g`, `r`, `b`, `q`, and `ESC` in its local map.  Its header line lists
+  enter, back, refresh, and help actions.  `easy-menu` exposes the same actions
+  through a major-mode menu, while `C-c C-m` provides the chat command prefix.
+- The package defines no global or Doom leader binding.  When Evil is already
+  loaded, each mode installs equivalent normal-state bindings in its own local
+  map.  The Evil setup does not mutate `evil-normal-state-map` globally.
 
 ## 5. Native buffer vs embedded browser vs external UI
 
@@ -275,12 +290,13 @@ directly and keeps the CLI only as a fallback for administrative cleanup.
 
 ## 9. Verification summary
 
-- Unit tests: 8 ERT tests (`make test`), including v3 payload order, JSON
+~~- Unit tests: 8 ERT tests (`make test`), including v3 payload order, JSON
   object/array encoding, content extraction, stream append/replace/final,
   message-less delta append plus replace/final authority, history rendering,
-  duplicate-delta prevention, and OpenSSL sign/verify.
-  *Deprecated 2026-12-10:* ~~7 ERT tests~~ — one regression test
-  (`chat-event-delta-append`) was added after the independent acceptance.
+  duplicate-delta prevention, and OpenSSL sign/verify.~~
+*Deprecated 2026-12-10:* IL1WGD adds the compose-state and session-navigation
+regressions.  The current suite has 10 ERT tests and `make test` reports 10/10
+pass with 0 unexpected.
 - Live integration: `test/live/live-test.el` connects to the real Gateway,
   creates a labelled session, sends a prompt, observes multiple chat delta
   frames and a final, stops a second run, switches sessions, and exits PASS.
@@ -289,6 +305,10 @@ directly and keeps the CLI only as a fallback for administrative cleanup.
 - UI smoke: `test/ui/ui-smoke.el` run in a tmux TUI (`STATUS PASS`) and in an
   isolated Xvfb GUI (`STATUS PASS`, 2026-12-10); the GUI screenshot shows the
   chat buffer, header, user message, and `PONG-OK` reply.
+- IL1WGD navigation smoke: an ordinary Emacs TUI completed `C-c C-l`, `g`,
+  `RET`, `C-c C-r`, and `q` with the marked session cleaned afterward.  The
+  session header exposed enter/back/refresh/help hints and the compose prompt
+  exposed the idle state.
 - Doom: package loaded and live-connected under Doom's actual `early-init.el` +
   `~/.config/doom/init.el` in batch (`DOOM-PACKAGE-OK`, `DOOM-LIVE
   state=connected version=2026.12.7`, 2026-12-10).

@@ -32,9 +32,12 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'tabulated-list)
+(require 'easymenu)
 (require 'openclaw-chat-auth)
 (require 'openclaw-chat-ws)
 (require 'openclaw-chat-models)
+
+(declare-function evil-define-key* "evil-core" (&rest args))
 
 (defgroup openclaw-chat-faces nil
   "Faces used by `openclaw-chat'."
@@ -107,8 +110,30 @@ Nil lets the Gateway choose its default agent."
 (defvar openclaw-chat--input-start nil)
 (defvar openclaw-chat--transcript-end nil)
 (defvar openclaw-chat--last-phase nil)
+(defvar-local openclaw-chat--input-state 'idle
+  "Compose state for the current chat buffer.
+The value is one of `idle', `sending', `running', `stopping', or `error'.")
+(defvar-local openclaw-chat--input-separator-start nil)
+(defvar-local openclaw-chat--input-separator-end nil)
+(defvar-local openclaw-chat--sessions-status "Not refreshed")
+(defvar-local openclaw-chat--sessions-rows nil)
 (defvar openclaw-chat--sessions-refresh-timer nil)
-(defvar openclaw-chat--sessions-rows nil)
+
+(defvar openclaw-chat-command-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "o") #'openclaw-chat-switch-session)
+    (define-key map (kbd "l") #'openclaw-chat-list-sessions)
+    (define-key map (kbd "n") #'openclaw-chat-new-session)
+    (define-key map (kbd "r") #'openclaw-chat-refresh)
+    (define-key map (kbd "s") #'openclaw-chat-send)
+    (define-key map (kbd "t") #'openclaw-chat-stop)
+    (define-key map (kbd "b") #'openclaw-chat-bury)
+    (define-key map (kbd "d") #'openclaw-chat-diagnose)
+    (define-key map (kbd "?") #'describe-mode)
+    map)
+  "Prefix map for OpenClaw chat commands.
+It is installed only in `openclaw-chat-mode', so it does not occupy a
+user's global or Doom leader map.")
 
 (defvar openclaw-chat-mode-map
   (let ((map (make-sparse-keymap)))
@@ -121,9 +146,11 @@ Nil lets the Gateway choose its default agent."
     (define-key map (kbd "C-c C-o") #'openclaw-chat-switch-session)
     (define-key map (kbd "C-c C-l") #'openclaw-chat-list-sessions)
     (define-key map (kbd "C-c C-p") #'openclaw-chat-load-older)
-    (define-key map (kbd "C-c C-r") #'openclaw-chat-reconnect)
+    (define-key map (kbd "C-c C-r") #'openclaw-chat-refresh)
     (define-key map (kbd "C-c C-d") #'openclaw-chat-diagnose)
     (define-key map (kbd "C-c C-q") #'openclaw-chat-bury)
+    (define-key map (kbd "C-c C-b") #'openclaw-chat-bury)
+    (define-key map (kbd "C-c C-m") openclaw-chat-command-map)
     map)
   "Keymap for `openclaw-chat-mode'.")
 
@@ -189,6 +216,76 @@ FACE is a face symbol applied to the inserted text."
   (openclaw-chat--insert-readonly
    (concat title "\n") face))
 
+(defun openclaw-chat--input-state-label ()
+  "Return a short display label for `openclaw-chat--input-state'."
+  (pcase openclaw-chat--input-state
+    ('idle "idle · ready")
+    ('sending "sending")
+    ('running "running")
+    ('stopping "stopping")
+    ('error "error · retry")
+    (_ "ready")))
+
+(defun openclaw-chat--input-prompt ()
+  "Return the visible compose-area prompt for the current buffer."
+  (format
+   "── Input [%s] ── C-c C-c send · C-c C-s stop · C-c C-l list · C-c C-o switch · C-c C-r refresh · C-c C-m menu ──\n"
+   (openclaw-chat--input-state-label)))
+
+(defun openclaw-chat--refresh-input-prompt ()
+  "Refresh the compose-area prompt without touching user input."
+  (when (and (openclaw-chat--chat-buffer-p)
+             openclaw-chat--input-separator-start
+             openclaw-chat--input-separator-end)
+    (let ((inhibit-read-only t)
+          (start (marker-position openclaw-chat--input-separator-start))
+          (end (marker-position openclaw-chat--input-separator-end)))
+      (when (and start end)
+        (save-excursion
+          (when openclaw-chat--transcript-end
+            (set-marker-insertion-type openclaw-chat--transcript-end nil))
+          (when openclaw-chat--input-separator-start
+            (set-marker-insertion-type openclaw-chat--input-separator-start nil))
+          (delete-region start end)
+          (goto-char start)
+          (openclaw-chat--insert-readonly
+           (openclaw-chat--input-prompt)
+           'openclaw-chat-input-face)
+          (when openclaw-chat--input-separator-start
+            (set-marker-insertion-type openclaw-chat--input-separator-start t))
+          (when openclaw-chat--transcript-end
+            (set-marker-insertion-type openclaw-chat--transcript-end t)))))))
+
+(defun openclaw-chat--set-input-state (state)
+  "Set compose STATE and refresh the visible chat status."
+  (let ((changed (not (eq state openclaw-chat--input-state))))
+    (setq openclaw-chat--input-state state)
+    (when (openclaw-chat--chat-buffer-p)
+      (when changed
+        (openclaw-chat--refresh-input-prompt))
+      (openclaw-chat--update-header)
+      (force-mode-line-update t))))
+
+(defun openclaw-chat--insert-input-prompt ()
+  "Insert the compose prompt and initialize its markers."
+  (when openclaw-chat--transcript-end
+    (set-marker-insertion-type openclaw-chat--transcript-end nil))
+  (setq openclaw-chat--input-separator-start (point-marker))
+  (set-marker-insertion-type openclaw-chat--input-separator-start nil)
+  (openclaw-chat--insert-readonly
+   (openclaw-chat--input-prompt)
+   'openclaw-chat-input-face)
+  (setq openclaw-chat--input-separator-end (point-marker))
+  (set-marker-insertion-type openclaw-chat--input-separator-end nil)
+  (insert "\n")
+  (set-marker-insertion-type openclaw-chat--input-separator-end t)
+  (when openclaw-chat--transcript-end
+    (set-marker-insertion-type openclaw-chat--transcript-end t))
+  (when openclaw-chat--input-separator-start
+    (set-marker-insertion-type openclaw-chat--input-separator-start t))
+  (setq openclaw-chat--input-start (point-marker))
+  (set-marker-insertion-type openclaw-chat--input-start nil))
+
 (defun openclaw-chat--insert-message (role text timestamp)
   "Insert one message with ROLE, TEXT and TIMESTAMP into the transcript."
   (let* ((userp (equal role "user"))
@@ -207,11 +304,8 @@ FACE is a face symbol applied to the inserted text."
     (insert "\n")
     (setq-local openclaw-chat--transcript-end (point-marker))
     (set-marker-insertion-type openclaw-chat--transcript-end t)
-    (openclaw-chat--insert-readonly
-     "── Input (C-c C-c send, C-c C-s stop) ──\n"
-     'openclaw-chat-input-face)
-    (setq-local openclaw-chat--input-start (point-marker))
-    (set-marker-insertion-type openclaw-chat--input-start nil))
+    (setq-local openclaw-chat--input-state 'idle)
+    (openclaw-chat--insert-input-prompt))
   (goto-char (point-max)))
 
 (defun openclaw-chat--new-buffer ()
@@ -222,7 +316,8 @@ FACE is a face symbol applied to the inserted text."
       (with-current-buffer buffer
         (openclaw-chat-mode)
         (openclaw-chat--setup-buffer)
-        (setq-local openclaw-chat--header "OpenClaw: disconnected")))
+        (setq-local openclaw-chat--header "OpenClaw: disconnected")
+        (openclaw-chat--update-header)))
     buffer))
 
 (defun openclaw-chat--chat-buffer-p ()
@@ -252,6 +347,7 @@ FACE is a face symbol applied to the inserted text."
            (run (if openclaw-chat--active-run
                     (format "run %s" (truncate-string-to-width openclaw-chat--active-run 8 nil nil t))
                   "idle"))
+           (input (openclaw-chat--input-state-label))
            (phase (or openclaw-chat--last-phase "")))
       (setq openclaw-chat--header
             (concat
@@ -262,9 +358,16 @@ FACE is a face symbol applied to the inserted text."
              (propertize " │ " 'face 'shadow)
              (format "%s" model)
              (propertize " │ " 'face 'shadow)
+             (propertize (format "input %s" input)
+                         'face (pcase openclaw-chat--input-state
+                                 ('idle 'success)
+                                 ('error 'error)
+                                 (_ 'warning)))
+             (propertize " │ " 'face 'shadow)
              (format "%s" run)
              (when (not (string-empty-p phase))
-               (format " │ %s" phase)))))))
+               (format " │ %s" phase))))
+      (force-mode-line-update t))))
 
 (defun openclaw-chat--log-note (text &optional face)
   "Insert a system note TEXT into the transcript.
@@ -421,10 +524,11 @@ system notice inside the assistant message.  FACE is used for NOTE."
        ((equal state "status")
         (setq openclaw-chat--last-phase
               (or (openclaw-chat--aget payload 'phase) ""))
-        (openclaw-chat--update-header))
+        (openclaw-chat--set-input-state 'running))
        ((equal state "delta")
         (when (and run-id (not (equal run-id openclaw-chat--active-run)))
           (setq openclaw-chat--active-run run-id))
+        (openclaw-chat--set-input-state 'running)
         (cond
          (message
           (openclaw-chat--stream-begin run-id "")
@@ -445,7 +549,7 @@ system notice inside the assistant message.  FACE is used for NOTE."
            'openclaw-chat-system-face))
         (setq openclaw-chat--active-run nil
               openclaw-chat--last-phase "")
-        (openclaw-chat--update-header))
+        (openclaw-chat--set-input-state 'idle))
        ((equal state "aborted")
         (if (openclaw-chat--stream-active-p)
             (openclaw-chat--stream-finish nil "[stopped]"
@@ -453,7 +557,7 @@ system notice inside the assistant message.  FACE is used for NOTE."
           (openclaw-chat--log-note "[stopped]" 'openclaw-chat-system-face))
         (setq openclaw-chat--active-run nil
               openclaw-chat--last-phase "")
-        (openclaw-chat--update-header))
+        (openclaw-chat--set-input-state 'idle))
        ((equal state "error")
         (let ((error-message (or (openclaw-chat--aget payload 'errorMessage)
                                  "Run failed")))
@@ -464,7 +568,7 @@ system notice inside the assistant message.  FACE is used for NOTE."
              (format "[error] %s" error-message) 'openclaw-chat-error-face)))
         (setq openclaw-chat--active-run nil
               openclaw-chat--last-phase "")
-        (openclaw-chat--update-header))))))
+        (openclaw-chat--set-input-state 'error))))))
 
 (defun openclaw-chat--event-handler (event payload)
   "Dispatch Gateway EVENT with PAYLOAD."
@@ -494,6 +598,7 @@ system notice inside the assistant message.  FACE is used for NOTE."
         (when openclaw-chat--session
           (openclaw-chat--reload-current)))
        ((eq state 'error)
+        (openclaw-chat--set-input-state 'error)
         (when error
           (openclaw-chat--log-note
            (format "Connection error: %s"
@@ -750,6 +855,7 @@ Gateway did not apply is reported as an error, never as a success."
          (error (nth 2 result)))
     (if (not ok)
         (with-current-buffer buffer
+          (openclaw-chat--set-input-state 'error)
           (openclaw-chat--log-note
            (format "Could not load history: %s"
                    (openclaw-chat-ws--format-error error))
@@ -764,11 +870,16 @@ Gateway did not apply is reported as an error, never as a success."
         (openclaw-chat--render-history
          (openclaw-chat--aget payload 'messages))
         (let ((in-flight (openclaw-chat--aget payload 'inFlightRun)))
-          (when (and in-flight
-                     (openclaw-chat--aget in-flight 'text))
-            (openclaw-chat--stream-begin
-             (openclaw-chat--aget in-flight 'runId)
-             (openclaw-chat--aget in-flight 'text))))
+          (if (and in-flight
+                   (openclaw-chat--aget in-flight 'text))
+              (progn
+                (setq openclaw-chat--active-run
+                      (openclaw-chat--aget in-flight 'runId))
+                (openclaw-chat--set-input-state 'running)
+                (openclaw-chat--stream-begin
+                 (openclaw-chat--aget in-flight 'runId)
+                 (openclaw-chat--aget in-flight 'text)))
+            (openclaw-chat--set-input-state 'idle)))
         (openclaw-chat--update-header)))))
 
 (defun openclaw-chat--reload-current ()
@@ -1015,6 +1126,7 @@ included."
         (openclaw-chat--insert-message
          "user" text (* (float-time) 1000))))
     (setq openclaw-chat--active-run nil)
+    (openclaw-chat--set-input-state 'sending)
     (openclaw-chat-request
      "chat.send"
      (openclaw-chat-ws--object
@@ -1028,8 +1140,10 @@ included."
              (setq openclaw-chat--active-run
                    (or (openclaw-chat--aget payload 'runId)
                        openclaw-chat--active-run))
-             (openclaw-chat--update-header))
+             (openclaw-chat--set-input-state
+              (if openclaw-chat--active-run 'running 'sending)))
          (with-current-buffer openclaw-chat-buffer-name
+           (openclaw-chat--set-input-state 'error)
            (openclaw-chat--log-note
             (format "Send failed: %s"
                     (openclaw-chat-ws--format-error error))
@@ -1047,17 +1161,23 @@ included."
   (let ((params (openclaw-chat-ws--object
                  "sessionKey" (plist-get openclaw-chat--session :key))))
     (when openclaw-chat--active-run
-      (puthash "runId" openclaw-chat--active-run params))
+      (puthash "runId" openclaw-chat--active-run params)
+      (openclaw-chat--set-input-state 'stopping))
     (let* ((result (openclaw-chat-request-sync "chat.abort" params))
            (ok (nth 0 result))
            (payload (nth 1 result))
            (error (nth 2 result)))
       (if ok
-          (message "OpenClaw: %s"
-                   (if (openclaw-chat-ws--json-true-p
-                        (openclaw-chat--aget payload 'aborted))
-                       "stop requested"
-                     "no active run"))
+          (progn
+            (unless (openclaw-chat-ws--json-true-p
+                     (openclaw-chat--aget payload 'aborted))
+              (openclaw-chat--set-input-state 'idle))
+            (message "OpenClaw: %s"
+                     (if (openclaw-chat-ws--json-true-p
+                          (openclaw-chat--aget payload 'aborted))
+                         "stop requested"
+                       "no active run")))
+        (openclaw-chat--set-input-state 'error)
         (message "OpenClaw stop failed: %s"
                  (openclaw-chat-ws--format-error error))))))
 
@@ -1074,6 +1194,19 @@ included."
              (openclaw-chat--reload-current)))
        (message "OpenClaw reconnect failed: %s"
                 (openclaw-chat-ws--format-error error))))))
+
+;;;###autoload
+(defun openclaw-chat-refresh ()
+  "Refresh the current session transcript.
+When the Gateway is disconnected, reconnect before reloading the session."
+  (interactive)
+  (if (openclaw-chat-ws-connected-p)
+      (if openclaw-chat--session
+          (progn
+            (message "OpenClaw: refreshing session…")
+            (openclaw-chat--reload-current))
+        (user-error "No OpenClaw session selected"))
+    (openclaw-chat-reconnect)))
 
 ;;;###autoload
 (defun openclaw-chat-load-older ()
@@ -1117,12 +1250,13 @@ included."
   (interactive)
   (let ((server (openclaw-chat-ws-server))
         (session openclaw-chat--session))
-    (message "OpenClaw: %s | gateway %s | session %s | agent %s | model %s | run %s | scopes %s"
+    (message "OpenClaw: %s | gateway %s | session %s | agent %s | model %s | input %s | run %s | scopes %s"
              (openclaw-chat-ws-state)
              (or (openclaw-chat--aget server 'version) "?")
              (or (plist-get session :key) "-")
              (or (plist-get session :agent-id) "-")
              (or (plist-get session :model-ref) "-")
+             (openclaw-chat--input-state-label)
              (or openclaw-chat--active-run "-")
              (mapconcat #'identity (or (openclaw-chat-ws-scopes) '()) ","))))
 
@@ -1174,7 +1308,7 @@ included."
     (pop-to-buffer buffer)))
 
 (defun openclaw-chat-bury ()
-  "Bury the chat buffer."
+  "Bury the chat buffer and return to the previous buffer."
   (interactive)
   (bury-buffer))
 
@@ -1190,9 +1324,17 @@ included."
   (let ((map (make-sparse-keymap)))
     (set-keymap-parent map tabulated-list-mode-map)
     (define-key map (kbd "RET") #'openclaw-chat-sessions-open)
+    (define-key map (kbd "C-m") #'openclaw-chat-sessions-open)
+    (define-key map (kbd "TAB") #'openclaw-chat-sessions-open)
+    (define-key map (kbd "o") #'openclaw-chat-sessions-open)
     (define-key map (kbd "n") #'openclaw-chat-new-session)
-    (define-key map (kbd "g") #'openclaw-chat-list-sessions)
-    (define-key map (kbd "q") #'quit-window)
+    (define-key map (kbd "g") #'openclaw-chat-sessions-refresh)
+    (define-key map (kbd "r") #'openclaw-chat-sessions-refresh)
+    (define-key map (kbd "b") #'openclaw-chat-sessions-back)
+    (define-key map (kbd "q") #'openclaw-chat-sessions-back)
+    (define-key map [escape] #'openclaw-chat-sessions-back)
+    (define-key map (vector ?\e) #'openclaw-chat-sessions-back)
+    (define-key map (kbd "?") #'openclaw-chat-sessions-help)
     map)
   "Keymap for `openclaw-chat-sessions-mode'.")
 
@@ -1200,41 +1342,100 @@ included."
   "OpenClaw Sessions"
   "Major mode for listing OpenClaw sessions."
   (setq tabulated-list-format
-        [("Label" 32 t)
-         ("Agent" 12 t)
-         ("Model" 32 t)
+        [("Label" 30 t)
+         ("Agent" 10 t)
+         ("Model" 30 t)
+         ("Current" 8 nil)
          ("Active" 8 t)
          ("Updated" 20 t)])
   (setq tabulated-list-padding 2)
-  (tabulated-list-init-header))
+  (tabulated-list-init-header)
+  (setq-local openclaw-chat--sessions-status "Use RET to enter a session")
+  (setq-local header-line-format
+              '(:eval (openclaw-chat--sessions-header-line)))
+  (openclaw-chat--setup-evil-sessions-keymap))
+
+(easy-menu-define openclaw-chat-mode-menu openclaw-chat-mode-map
+  "Menu for `openclaw-chat-mode'."
+  '("OpenClaw"
+    ["Open session list" openclaw-chat-list-sessions]
+    ["Switch session" openclaw-chat-switch-session]
+    ["New session" openclaw-chat-new-session]
+    ["Refresh current session" openclaw-chat-refresh]
+    ["Send input" openclaw-chat-send]
+    ["Stop run" openclaw-chat-stop]
+    ["Back / bury chat" openclaw-chat-bury]
+    ["Diagnostics" openclaw-chat-diagnose]
+    ["Describe commands" describe-mode]))
+
+(easy-menu-define openclaw-chat-sessions-menu openclaw-chat-sessions-mode-map
+  "Menu for `openclaw-chat-sessions-mode'."
+  '("OpenClaw Sessions"
+    ["Enter session" openclaw-chat-sessions-open]
+    ["Refresh list" openclaw-chat-sessions-refresh]
+    ["New session" openclaw-chat-new-session]
+    ["Back" openclaw-chat-sessions-back]
+    ["Describe commands" openclaw-chat-sessions-help]))
+
+(defun openclaw-chat--sessions-current-key ()
+  "Return the key of the session open in the chat buffer, if any."
+  (let ((buffer (get-buffer openclaw-chat-buffer-name)))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (plist-get openclaw-chat--session :key)))))
+
+(defun openclaw-chat--sessions-header-line ()
+  "Return navigation and refresh guidance for the session list."
+  (format
+   " OpenClaw sessions · %s │ RET/C-m/TAB enter · o open · b/q/ESC back · g/r refresh · n new · ? help │ columns Label / Agent / Model / Current / Active / Updated"
+   openclaw-chat--sessions-status))
 
 (defun openclaw-chat--sessions-entries (sessions)
   "Build tabulated-list entries for SESSIONS."
-  (mapcar
-   (lambda (row)
-     (let ((session (openclaw-chat--row->session row))
-           (updated (openclaw-chat--aget row 'updatedAt)))
-       (list (plist-get session :key)
-             (vector (openclaw-chat--session-label session)
-                     (or (plist-get session :agent-id) "-")
-                     (or (plist-get session :model-ref) "-")
-                     (if (openclaw-chat-ws--json-true-p
-                          (openclaw-chat--aget row 'hasActiveRun))
-                         "yes" "")
-                     (if (numberp updated)
-                         (format-time-string "%Y-%m-%d %H:%M"
-                                             (seconds-to-time (/ updated 1000.0)))
-                       "")))))
-   sessions))
+  (let ((current-key (openclaw-chat--sessions-current-key)))
+    (mapcar
+     (lambda (row)
+       (let ((session (openclaw-chat--row->session row))
+             (updated (openclaw-chat--aget row 'updatedAt)))
+         (list (plist-get session :key)
+               (vector (openclaw-chat--session-label session)
+                       (or (plist-get session :agent-id) "-")
+                       (or (plist-get session :model-ref) "-")
+                       (if (equal current-key (plist-get session :key)) "yes" "")
+                       (if (openclaw-chat-ws--json-true-p
+                            (openclaw-chat--aget row 'hasActiveRun))
+                           "yes" "")
+                       (if (numberp updated)
+                           (format-time-string "%Y-%m-%d %H:%M"
+                                               (seconds-to-time (/ updated 1000.0)))
+                         "")))))
+     sessions)))
 
 (defun openclaw-chat--refresh-sessions-buffer (&optional buffer)
   "Refresh the session list in BUFFER without switching windows."
-  (let* ((buffer (or buffer (get-buffer "*OpenClaw Sessions*")))
-         (sessions (openclaw-chat--fetch-sessions)))
-    (with-current-buffer buffer
-      (setq openclaw-chat--sessions-rows sessions
-            tabulated-list-entries (openclaw-chat--sessions-entries sessions))
-      (tabulated-list-print t))))
+  (let ((buffer (or buffer (get-buffer "*OpenClaw Sessions*")))
+        sessions
+        error-message)
+    (condition-case err
+        (setq sessions (openclaw-chat--fetch-sessions))
+      (error
+       (setq error-message (error-message-string err))))
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (if error-message
+            (setq openclaw-chat--sessions-status
+                  (format "Refresh failed: %s" error-message))
+          (setq openclaw-chat--sessions-rows sessions
+                tabulated-list-entries (openclaw-chat--sessions-entries sessions)
+                openclaw-chat--sessions-status
+                (format "%d session(s) · refreshed %s"
+                        (length sessions)
+                        (format-time-string "%H:%M")))
+          (tabulated-list-print t))
+        (force-mode-line-update t)))
+    (if error-message
+        (message "OpenClaw session refresh failed: %s" error-message)
+      (message "OpenClaw: refreshed %d session(s)" (length sessions)))))
 
 ;;;###autoload
 (defun openclaw-chat-list-sessions ()
@@ -1245,8 +1446,25 @@ included."
   (let ((buffer (get-buffer-create "*OpenClaw Sessions*")))
     (with-current-buffer buffer
       (openclaw-chat-sessions-mode))
-    (openclaw-chat--refresh-sessions-buffer buffer)
-    (pop-to-buffer buffer)))
+    (pop-to-buffer buffer)
+    (openclaw-chat--refresh-sessions-buffer buffer)))
+
+(defun openclaw-chat-sessions-refresh ()
+  "Refresh the visible OpenClaw session list."
+  (interactive)
+  (unless (openclaw-chat-ws-connected-p)
+    (user-error "OpenClaw Gateway is not connected"))
+  (openclaw-chat--refresh-sessions-buffer (current-buffer)))
+
+(defun openclaw-chat-sessions-back ()
+  "Return from the session list to the previous buffer."
+  (interactive)
+  (quit-window))
+
+(defun openclaw-chat-sessions-help ()
+  "Show the session list key bindings."
+  (interactive)
+  (describe-mode))
 
 (defun openclaw-chat-sessions-open ()
   "Open the session at point."
@@ -1273,7 +1491,37 @@ included."
                    (openclaw-chat--refresh-sessions-buffer)
                  (error nil))))))))
 
-;;; Mode
+(defun openclaw-chat--setup-evil-chat-keymap ()
+  "Install Evil state bindings in the chat major-mode map, if available."
+  (when (fboundp 'evil-define-key*)
+    (evil-define-key* 'normal openclaw-chat-mode-map
+      (kbd "C-c C-c") #'openclaw-chat-send
+      (kbd "C-c C-s") #'openclaw-chat-stop
+      (kbd "C-c C-n") #'openclaw-chat-new-session
+      (kbd "C-c C-o") #'openclaw-chat-switch-session
+      (kbd "C-c C-l") #'openclaw-chat-list-sessions
+      (kbd "C-c C-r") #'openclaw-chat-refresh
+      (kbd "C-c C-b") #'openclaw-chat-bury)
+    (evil-define-key* 'insert openclaw-chat-mode-map
+      (kbd "C-c C-c") #'openclaw-chat-send
+      (kbd "C-c C-s") #'openclaw-chat-stop)))
+
+(defun openclaw-chat--setup-evil-sessions-keymap ()
+  "Install Evil state bindings in the session list map, if available."
+  (when (fboundp 'evil-define-key*)
+    (evil-define-key* 'normal openclaw-chat-sessions-mode-map
+      (kbd "RET") #'openclaw-chat-sessions-open
+      (kbd "C-m") #'openclaw-chat-sessions-open
+      (kbd "TAB") #'openclaw-chat-sessions-open
+      (kbd "o") #'openclaw-chat-sessions-open
+      (kbd "n") #'openclaw-chat-new-session
+      (kbd "g") #'openclaw-chat-sessions-refresh
+      (kbd "r") #'openclaw-chat-sessions-refresh
+      (kbd "b") #'openclaw-chat-sessions-back
+      (kbd "q") #'openclaw-chat-sessions-back
+      [escape] #'openclaw-chat-sessions-back
+      (vector ?\e) #'openclaw-chat-sessions-back
+      (kbd "?") #'openclaw-chat-sessions-help)))
 
 (define-derived-mode openclaw-chat-mode text-mode "OpenClaw"
   "Major mode for chatting with an OpenClaw Gateway.
@@ -1292,7 +1540,11 @@ included."
               openclaw-chat--active-run nil
               openclaw-chat--stream-state nil
               openclaw-chat--pending-delta ""
-              openclaw-chat--last-phase nil))
+              openclaw-chat--last-phase nil
+              openclaw-chat--input-state 'idle
+              openclaw-chat--input-separator-start nil
+              openclaw-chat--input-separator-end nil)
+  (openclaw-chat--setup-evil-chat-keymap))
 
 ;; Install protocol callbacks after all functions are defined.
 (setq openclaw-chat-ws-event-handler #'openclaw-chat--event-handler

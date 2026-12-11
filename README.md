@@ -81,11 +81,11 @@ Install `websocket` first if it is not already available:
 M-x package-install RET websocket RET
 ```
 
-Then bind an entry point:
-
-```elisp
-(global-set-key (kbd "C-c o") #'openclaw-chat-open)
-```
+~~Then bind an entry point globally: `(global-set-key (kbd "C-c o") #'openclaw-chat-open)`.~~
+*Deprecated 2026-12-10:* a global binding is outside the package's default
+scope and can collide with an existing user or Doom binding.  Use `M-x
+openclaw-chat-open` instead.  The package installs its commands only in its
+chat and session-list major-mode maps.
 
 ### Vanilla Emacs (package file)
 
@@ -119,15 +119,18 @@ Add a local recipe to `~/.config/doom/packages.el`:
 Then run `doom sync`.  If you prefer not to use a recipe, add the load path in
 `~/.config/doom/config.el`:
 
+~~The earlier example added `:bind (("C-c o" . openclaw-chat-open))`.~~
+*Deprecated 2026-12-10:* the package does not add a global or Doom leader
+binding.  The local major-mode map, the `C-c C-m` command prefix, the menu bar,
+and optional Evil state bindings provide the entry points after `M-x
+openclaw-chat-open`.
+
 ```elisp
 (use-package openclaw-chat
   :load-path "/path/to/openclaw-emacs/lisp"
-  :commands (openclaw-chat-open openclaw-chat-switch-session)
-  :bind (("C-c o" . openclaw-chat-open)))
+  :commands (openclaw-chat-open openclaw-chat-switch-session))
 ```
 
-Doom's `SPC` leader is unaffected; the package only defines its own buffer-local
-map.
 
 ## Configuration
 
@@ -216,23 +219,36 @@ then `M-x openclaw-chat-reconnect`.
 | `openclaw-chat-derive-session` | `C-c C-f` | Create a new session (optionally forked) with a chosen agent and model |
 | `openclaw-chat-show-config` | `C-c C-i` | Show the configuration the Gateway reports for this session |
 | `openclaw-chat-switch-session` | `C-c C-o` | Choose another session |
-| `openclaw-chat-list-sessions` | `C-c C-l` | Tabulated session list (`RET` opens) |
+| `openclaw-chat-list-sessions` | `C-c C-l` | Session table. `RET`, `C-m`, `TAB`, or `o` enters. `g`/`r` refreshes. `b`, `q`, or `ESC` returns. |
+| `openclaw-chat-sessions-refresh` | `g` or `r` in the session table | Refresh the visible session list |
 | `openclaw-chat-send` | `C-c C-c` | Send the compose area |
 | `openclaw-chat-stop` | `C-c C-s` | Stop the active run |
 | `openclaw-chat-load-older` | `C-c C-p` | Load one older history page |
-| `openclaw-chat-reconnect` | `C-c C-r` | Reconnect and reload |
-| `openclaw-chat-status` | — | Echo connection/session status |
+| `openclaw-chat-refresh` | `C-c C-r` | Refresh the current session, or reconnect when disconnected |
+| `openclaw-chat-reconnect` | — | Reconnect and reload |
+| `openclaw-chat-status` | — | Echo connection, session, input, and run status |
 | `openclaw-chat-diagnose` | `C-c C-d` | Open a diagnostic report |
 | `openclaw-chat-disconnect` | — | Close the connection |
-| `openclaw-chat-bury` | `C-c C-q` | Bury the chat buffer |
+| `openclaw-chat-bury` | `C-c C-q` or `C-c C-b` | Return from the chat buffer |
+| `openclaw-chat-command-map` | `C-c C-m` prefix | Command palette for session, refresh, send, stop, back, and diagnostics |
 
-The header line always shows the session label, its agent and the model the
-Gateway reports for it; the session list shows the same model per row.
+The header line always shows the session label, its agent, the model the
+Gateway reports for it, and the current input state; the session list shows
+the same model per row.
 
-The buffer layout is deliberately simple: a read-only transcript, a separator,
-and an editable compose area at the end.  `C-c C-c` sends and clears the compose
-area.  While a reply streams, the transcript grows incrementally without moving
-point out of the compose area.
+The buffer layout is deliberately simple: a read-only transcript, a visible
+input/status prompt, an editable compose area, and a header line containing the
+connection, current session, input state, run, and phase.  `C-c C-c` sends and
+clears the compose area.  The prompt changes from `idle · ready` to `sending`,
+`running`, `stopping`, or `error · retry` as the request progresses.  While a
+reply streams, the transcript grows incrementally without moving point out of
+the compose area.
+
+The session table keeps the active session marked and displays its navigation
+keys in the header line.  `RET`, `C-m`, `TAB`, and `o` enter a row.  `g` and `r`
+refresh it.  `b`, `q`, and `ESC` return to the previous buffer.  The same
+commands are installed in the table's local Evil normal-state map when Evil is
+available.
 
 ## Performance
 

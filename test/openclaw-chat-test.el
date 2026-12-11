@@ -114,7 +114,10 @@
                              (list (list (cons 'type "text")
                                          (cons 'text "PONG-OK"))))))))
     (openclaw-chat--stream-flush)
-    (should (equal (how-many "PONG-OK") 1))))
+    (should (equal (save-excursion
+                    (goto-char (point-min))
+                    (how-many "PONG-OK"))
+                   1))))
 
 (ert-deftest openclaw-chat-test-chat-event-delta-append ()
   "Message-less deltas append; replace and final snapshots are authoritative."
@@ -135,7 +138,9 @@
            (cons 'replace t)))
     (openclaw-chat--stream-flush)
     (should (string-match-p "Hello world" (buffer-string)))
-    (should (= 1 (how-many "Hello world")))
+    (should (= 1 (save-excursion
+                   (goto-char (point-min))
+                   (how-many "Hello world"))))
     (openclaw-chat--handle-chat-event
      (list (cons 'sessionKey "agent:test:main")
            (cons 'state "final")
@@ -147,8 +152,59 @@
                                          (cons 'text "Hello world!"))))))))
     (openclaw-chat--stream-flush)
     (should (string-match-p "Hello world!" (buffer-string)))
-    (should (= 1 (how-many "Hello world!")))
+    (should (= 1 (save-excursion
+                   (goto-char (point-min))
+                   (how-many "Hello world!"))))
     (should-not (string-match-p "Hello world world" (buffer-string)))))
+
+(ert-deftest openclaw-chat-test-navigation-and-input-status ()
+  "The chat prompt and local command entry expose navigation and state."
+  (openclaw-chat-test--with-chat-buffer
+    (openclaw-chat--update-header)
+    (should (string-match-p "Input \\[idle · ready\\]" (buffer-string)))
+    (insert "draft")
+    (openclaw-chat--set-input-state 'sending)
+    (should (string-match-p "Input \\[sending\\]" (buffer-string)))
+    (should (string-suffix-p "draft" (buffer-string)))
+    (should (string-match-p "input sending" openclaw-chat--header))
+    (openclaw-chat--set-input-state 'idle)
+    (should (string-match-p "Input \\[idle · ready\\]" (buffer-string)))
+    (should (eq (lookup-key openclaw-chat-mode-map (kbd "C-c C-r"))
+                #'openclaw-chat-refresh))
+    (should (eq (lookup-key openclaw-chat-mode-map (kbd "C-c C-m"))
+                openclaw-chat-command-map))
+    (should-not (lookup-key (current-global-map) (kbd "C-c o")))))
+
+(ert-deftest openclaw-chat-test-session-list-navigation-labels ()
+  "The session list labels enter, back, refresh, and current session."
+  (let ((openclaw-chat-buffer-name "*OpenClaw Chat Navigation Test*"))
+    (let ((chat (get-buffer-create openclaw-chat-buffer-name)))
+      (unwind-protect
+          (progn
+            (with-current-buffer chat
+              (openclaw-chat-mode)
+              (setq-local openclaw-chat--session
+                          (list :key "agent:test:main" :label "Current")))
+            (let* ((row (list (cons 'key "agent:test:main")
+                              (cons 'agentId "test")
+                              (cons 'label "Current")
+                              (cons 'hasActiveRun t)
+                              (cons 'updatedAt 1700000000000)))
+                   (entry (car (openclaw-chat--sessions-entries (list row))))
+                   (vector (cadr entry)))
+              (should (equal (aref vector 3) "yes"))
+              (should (equal (aref vector 4) "yes"))
+              (should (string-match-p "RET/C-m/TAB enter"
+                                      (let ((openclaw-chat--sessions-status "ready"))
+                                        (openclaw-chat--sessions-header-line))))
+              (should (eq (lookup-key openclaw-chat-sessions-mode-map (kbd "RET"))
+                          #'openclaw-chat-sessions-open))
+              (should (eq (lookup-key openclaw-chat-sessions-mode-map (kbd "q"))
+                          #'openclaw-chat-sessions-back))
+              (should (eq (lookup-key openclaw-chat-sessions-mode-map (kbd "g"))
+                          #'openclaw-chat-sessions-refresh))))
+        (when (buffer-live-p chat)
+          (kill-buffer chat))))))
 
 (ert-deftest openclaw-chat-test-identity-sign-verify ()
   "Generated Ed25519 identity signs a payload that OpenSSL verifies."

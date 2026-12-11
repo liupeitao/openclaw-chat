@@ -4,7 +4,33 @@
 主机：lptos
 代码提交：`e66db97195545da59b191ddd02f630be46c9b871`（本报告随后单独提交）
 
-## 结论
+## IL1WGD 导航与输入状态更新（2026-12-10）
+
+本节记录基于 master `8c074db` 的 IL1WGD 实现。旧版收口内容从第 1 节起
+保留，适用于本次改动前的 MVP 状态。导航操作原始记录见
+`evidence/IL1WGD-navigation-operations.md`。
+
+- 会话列表显示当前会话标记，header line 直接列出进入、返回、刷新、新建与帮助键。普通 Emacs 使用 `RET`、`C-m`、`TAB` 或 `o` 进入，`g`/`r` 刷新，`b`/`q`/`ESC` 返回。Evil normal state 在列表本地 map 中使用同一组入口。
+- 聊天区的 header line 显示连接、当前会话、输入状态、run 与 phase。输入提示显示 `idle · ready`、`sending`、`running`、`stopping` 或 `error · retry`，并保留可编辑 compose 区。
+- `C-c C-m` 提供会话、刷新、发送、停止、返回和诊断命令的本地前缀 map。菜单栏提供同一组主要命令。包源码没有全局或 Doom leader 绑定。
+- 真实 Gateway 2026.12.7 的标记测试会话完成 connect/list/create/send/stream/stop/switch 闭环并删除。普通 Emacs TUI 完成列表进入、刷新、返回路径。Doom 与 Evil 隔离检查完成。
+
+本次功能验证结果如下。
+
+| 检查 | 结果 | 证据 |
+| --- | --- | --- |
+| `make compile` | exit 0，warnings-as-errors | 本地命令输出 |
+| `make test` | 10/10 pass，0 unexpected | 本地命令输出 |
+| `make lint` | package-lint 无发现，checkdoc clean | 本地命令输出 |
+| vanilla key audit | `GLOBAL C-c o=nil`，chat/session map 入口可见 | evidence 操作记录 |
+| Doom/Evil isolated audit | 31.1，normal state 的发送/刷新/进入/返回/ESC 可用 | evidence 操作记录 |
+| ordinary Emacs TUI | `NAV result PASS`，标记 session 清理后剩余 0 | evidence 操作记录 |
+| real Gateway | `RESULT PASS`，测试 session 已删除 | evidence 操作记录 |
+
+Gateway 删除会话时会归档 transcript。针对测试归档的 memory index 清理
+受到 Gateway 持有 state directory 的 offline-only 互斥保护，命令未执行本地
+memory mutation。原始 session deletion 与列表缺失验证已完成。
+
 
 本地 MVP 已收口：代码可字节编译（warnings-as-errors），~~7 个 ERT 全过~~
 *2026-12-10 投稿前修正后为 8/8（见 §12）*，
