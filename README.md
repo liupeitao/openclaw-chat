@@ -33,6 +33,10 @@ MELPA accepted the package.
   WebSocket protocol and Ed25519 device authentication.
 - Discover sessions (`sessions.list`), create sessions (`sessions.create`), and
   switch between them without restarting Emacs.
+- Discover agents (`agents.list`) and models (`models.list`) from the Gateway,
+  choose both when creating a session, change the model of the current session
+  (`sessions.patch`), and see the configuration the Gateway actually reports
+  (`sessions.describe`).
 - Send messages (`chat.send`) and render streamed `chat` events incrementally.
 - Stop the active run (`chat.abort`).  ~~`chat.abort` / `sessions.abort`
   fallback.~~ *Deprecated 2026-12-10: the client only calls `chat.abort`; no
@@ -145,12 +149,46 @@ Useful options:
 | `openclaw-chat-gateway-url` | nil (auto) | WebSocket URL |
 | `openclaw-chat-gateway-token` | nil (auto) | Shared token/password |
 | `openclaw-chat-identity-file` | `(locate-user-emacs-file "openclaw-chat/identity.pem")` — vanilla Emacs `~/.emacs.d/openclaw-chat/identity.pem`; Doom Emacs `~/.config/emacs/.local/cache/openclaw-chat/identity.pem` | Ed25519 device key (created mode 0600) |
-| `openclaw-chat-default-agent` | nil | Agent id for new sessions |
+| `openclaw-chat-default-agent` | nil | Agent id preselected when creating a session; nil offers the Gateway default |
+| `openclaw-chat-default-model` | nil | `PROVIDER/MODEL` reference preselected when creating a session; nil offers the Gateway default |
 | `openclaw-chat-history-limit` | 50 | Messages loaded on open / per older page |
 | `openclaw-chat-stream-flush-interval` | 0.05 | Seconds between streamed transcript flushes |
 | `openclaw-chat-auto-reconnect` | t | Reconnect after unexpected close |
 | `openclaw-chat-request-timeout` | 30 | RPC timeout in seconds |
 | `openclaw-chat-debug` | nil | Log protocol events to `*OpenClaw Chat Log*` |
+
+### Agent and model selection
+
+- The agent list comes from `agents.list` and the model list from
+  `models.list`; both are Gateway data, never a local guess.  A model is always
+  sent as the full `PROVIDER/MODEL` reference from the catalog, because a bare
+  model id is resolved against the Gateway default provider and can select a
+  different model.
+- Rows the Gateway marks unavailable (`available: false`) or not manually
+  selectable (`manualSelectionAllowed: false`) are not offered; the prompt
+  reports how many were excluded and why.  An empty catalog, a failed read and a
+  partially refreshed catalog (`refreshFailed`) each produce their own message.
+- Creating a session applies the choice, and the result is verified with
+  `sessions.describe`.  A model the Gateway did not apply is reported as a
+  failure, never as a success.
+- `openclaw-chat-set-model` changes the current session with `sessions.patch`
+  and re-reads the session.  The patch carries the observed `sessionId` as
+  `expectedSessionId`, so a replaced session is rejected instead of mutated.
+  When the Gateway refuses the change, or the session's selection is locked, the
+  command reports it and points at `openclaw-chat-derive-session`, which creates
+  a new session (optionally forking the current transcript) and leaves the
+  current session untouched.
+- Inheritance: `nil` for agent or model means the Gateway default, so
+  `sessions.create` omits the field and the agent default applies.  An explicit
+  model is a session override, which the config report shows as
+  `Model source: session override`; clearing it with the "Gateway default" entry
+  removes the override again.  This client requests only `operator.read` and
+  `operator.write`, so a model change stays scoped to that session and no
+  Gateway configuration is written.
+- Only whitelisted catalog and session fields are shown.  Provider endpoints,
+  auth material, account locators and runtime request parameters are never
+  displayed or logged, and request/response bodies are not written to the debug
+  log.
 
 ~~`openclaw-chat-identity-file` defaults to the fixed path
 `~/.emacs.d/openclaw-chat/identity.pem`.~~ *Deprecated 2026-12-10: the default
@@ -173,7 +211,10 @@ then `M-x openclaw-chat-reconnect`.
 | Command | Default binding | Purpose |
 | --- | --- | --- |
 | `openclaw-chat-open` | — | Connect and open/choose a session |
-| `openclaw-chat-new-session` | `C-c C-n` | Create a labelled session |
+| `openclaw-chat-new-session` | `C-c C-n` | Create a session with a chosen agent and model |
+| `openclaw-chat-set-model` | `C-c C-m` | Change the model of the current session and verify it |
+| `openclaw-chat-derive-session` | `C-c C-f` | Create a new session (optionally forked) with a chosen agent and model |
+| `openclaw-chat-show-config` | `C-c C-i` | Show the configuration the Gateway reports for this session |
 | `openclaw-chat-switch-session` | `C-c C-o` | Choose another session |
 | `openclaw-chat-list-sessions` | `C-c C-l` | Tabulated session list (`RET` opens) |
 | `openclaw-chat-send` | `C-c C-c` | Send the compose area |
@@ -184,6 +225,9 @@ then `M-x openclaw-chat-reconnect`.
 | `openclaw-chat-diagnose` | `C-c C-d` | Open a diagnostic report |
 | `openclaw-chat-disconnect` | — | Close the connection |
 | `openclaw-chat-bury` | `C-c C-q` | Bury the chat buffer |
+
+The header line always shows the session label, its agent and the model the
+Gateway reports for it; the session list shows the same model per row.
 
 The buffer layout is deliberately simple: a read-only transcript, a separator,
 and an editable compose area at the end.  `C-c C-c` sends and clears the compose
@@ -255,6 +299,10 @@ for the measurement method and the native-vs-browser trade-off.
   to the Gateway.
 - The client requests only `operator.read` and `operator.write`.  Session
   deletion and administrative operations are intentionally out of scope.
+- Model and agent data is copied through a field whitelist, so provider
+  endpoints, auth material, account locators and runtime request parameters
+  never reach the buffer, the diagnostics buffer or the debug log.  Request and
+  response bodies are not logged; the debug log records method names only.
 - `wss://` uses Emacs's normal TLS trust store.  Certificate pinning is not
   implemented in the MVP.
 
@@ -299,16 +347,24 @@ use an absolute `openclaw-chat-config-file`.
   straight build; the tested Doom path is `load-path` loading.
 - The interactive session chooser behind `M-x openclaw-chat-open` has not been
   driven end-to-end by the automated TUI/GUI smoke tests.
+- The agent and model prompts are `completing-read` prompts: the live test
+  drives the same Gateway reads, creation, patch, verification and cleanup
+  non-interactively, but no automated run types into the prompts.
+- An agent cannot be changed on an existing session; `openclaw-chat-derive-session`
+  creates a new session instead.
+- Context-window and token statistics are deliberately not shown; only the
+  agent, the model and the model source are reported.
 
 ## Development
 
 ```bash
 make deps         # install websocket + package-lint into .test-packages
 make compile      # byte-compile with warnings as errors
-make test         # 8 ERT unit tests (no Gateway required; 7 before 2026-12-10)
+make test         # 24 ERT unit tests (no Gateway required)
 make perf         # reproducible microbenchmarks
-make lint         # package-lint (all four files) + checkdoc
+make lint         # package-lint (all five files) + checkdoc
 make test-live    # real Gateway integration test (requires a running Gateway)
+make test-live-model # real Gateway agent/model selection test; cleans up its sessions
 make package      # build dist/openclaw-chat-0.1.0.tar
 make package-test # install the tar in an isolated package-user-dir and load it
 ```

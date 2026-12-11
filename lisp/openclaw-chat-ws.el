@@ -78,6 +78,7 @@ Message bodies and credentials are never logged."
   (state 'disconnected)
   (generation 0)
   (server nil)
+  (features nil)
   (policy nil)
   (scopes nil)
   (pending nil)
@@ -107,6 +108,14 @@ It receives EVENT and PAYLOAD.")
 
 (defvar openclaw-chat-ws--client-mode "cli"
   "Gateway client mode used by this client.")
+
+(defvar openclaw-chat-ws--client-caps
+  '("session-scoped-events" "model-selection-policy")
+  "Gateway client capabilities advertised in the connect request.
+`model-selection-policy' asks the Gateway to mark every `models.list'
+row with `manualSelectionAllowed'.  Older Gateways ignore unknown
+capabilities and return the previous row shape, which this client
+treats as \"unknown\" rather than \"allowed\".")
 
 (defun openclaw-chat-ws--client-platform ()
   "Return the Gateway platform string for this Emacs."
@@ -152,6 +161,13 @@ It receives EVENT and PAYLOAD.")
                      :null-object :null
                      :false-object :false))
 
+(defun openclaw-chat-ws--json-true-p (value)
+  "Return non-nil when VALUE is JSON true.
+Decoded JSON false is the keyword `:false', which is non-nil in
+Elisp, so response and row flags must not be tested for truthiness
+directly."
+  (and value (not (eq value :false))))
+
 (defun openclaw-chat-ws--log (format-string &rest args)
   "Append a timestamped FORMAT-STRING to the log buffer.
 ARGS are passed to `format'."
@@ -188,6 +204,32 @@ ERROR, when non-nil, is recorded as the last error."
   "Return the hello-ok server plist, or nil."
   (and openclaw-chat-ws--connection
        (openclaw-chat-connection-server openclaw-chat-ws--connection)))
+
+(defun openclaw-chat-ws-features ()
+  "Return the hello-ok features alist, or nil."
+  (and openclaw-chat-ws--connection
+       (openclaw-chat-connection-features openclaw-chat-ws--connection)))
+
+(defun openclaw-chat-ws-capabilities ()
+  "Return the advertised Gateway capability strings."
+  (let ((features (openclaw-chat-ws-features)))
+    (or (openclaw-chat-ws--aget features 'capabilities) '())))
+
+(defun openclaw-chat-ws-methods ()
+  "Return the advertised Gateway method names."
+  (let ((features (openclaw-chat-ws-features)))
+    (or (openclaw-chat-ws--aget features 'methods) '())))
+
+(defun openclaw-chat-ws-method-available-p (method)
+  "Return non-nil when the Gateway advertises METHOD.
+METHOD is a string such as \"models.list\".  When the hello-ok payload
+did not list methods, return nil so callers can report the method as
+unverified instead of assuming support."
+  (and (member method (openclaw-chat-ws-methods)) t))
+
+(defun openclaw-chat-ws-capability-p (capability)
+  "Return non-nil when the Gateway advertises CAPABILITY."
+  (and (member capability (openclaw-chat-ws-capabilities)) t))
 
 (defun openclaw-chat-ws-scopes ()
   "Return the negotiated operator scopes."
@@ -278,7 +320,7 @@ ERROR, when non-nil, is recorded as the last error."
       (when-let* ((timer (plist-get request :timer)))
         (cancel-timer timer))
       (let ((ok (openclaw-chat-ws--aget frame 'ok)))
-        (if ok
+        (if (openclaw-chat-ws--json-true-p ok)
             (funcall (plist-get request :callback)
                      t (openclaw-chat-ws--aget frame 'payload) nil)
           (funcall (plist-get request :callback)
@@ -293,6 +335,8 @@ ERROR, when non-nil, is recorded as the last error."
       (let ((connection openclaw-chat-ws--connection))
         (setf (openclaw-chat-connection-server connection)
               (openclaw-chat-ws--aget payload 'server)
+              (openclaw-chat-connection-features connection)
+              (openclaw-chat-ws--aget payload 'features)
               (openclaw-chat-connection-policy connection)
               (openclaw-chat-ws--aget payload 'policy)
               (openclaw-chat-connection-scopes connection)
@@ -363,7 +407,8 @@ PAYLOAD is the challenge plist."
                   "client" client
                   "role" "operator"
                   "scopes" (openclaw-chat-ws--array scopes)
-                  "caps" (openclaw-chat-ws--array '("session-scoped-events"))
+                  "caps" (openclaw-chat-ws--array
+                          openclaw-chat-ws--client-caps)
                   "commands" (openclaw-chat-ws--array nil)
                   "permissions" (openclaw-chat-ws--object)
                   "auth" (openclaw-chat-ws--object "token" token)

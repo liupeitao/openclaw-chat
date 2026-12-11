@@ -18,6 +18,9 @@ Public commands (all autoloaded):
 - `openclaw-chat-open` — connect, choose/open a session.
 - `openclaw-chat-new-session`, `openclaw-chat-switch-session`,
   `openclaw-chat-list-sessions` — session discovery and creation.
+- `openclaw-chat-set-model`, `openclaw-chat-derive-session`,
+  `openclaw-chat-show-config` — model selection, the safe derived-session path,
+  and the configuration the Gateway reports.
 - `openclaw-chat-send`, `openclaw-chat-stop` — the core chat loop.
 - `openclaw-chat-load-older`, `openclaw-chat-reconnect`,
   `openclaw-chat-status`, `openclaw-chat-diagnose`, `openclaw-chat-disconnect`.
@@ -28,6 +31,7 @@ Internal modules are split so the protocol layer can be tested without a UI:
 | --- | --- |
 | `lisp/openclaw-chat-auth.el` | Config/token discovery, Ed25519 device identity, v3 signing payload |
 | `lisp/openclaw-chat-ws.el` | WebSocket transport, handshake, request correlation, reconnect, event fan-out |
+| `lisp/openclaw-chat-models.el` | Agent roster, model catalog, session model patch, whitelisted display plists |
 | `lisp/openclaw-chat-ui.el` | Chat buffer, streaming reducer, session list, commands |
 | `lisp/openclaw-chat.el` | Package header and entry point |
 
@@ -50,7 +54,7 @@ Implemented handshake (protocol v4, device-auth payload v3):
    base64url Ed25519 signature over the payload.
 5. Send `connect` with `role:"operator"`, `scopes:["operator.read",
    "operator.write"]`, `client:{id:"cli", mode:"cli"}` and
-   `caps:["session-scoped-events"]`.
+   `caps:["session-scoped-events","model-selection-policy"]`.
 
 The `cli`/`cli` client identity is intentional.  A browser-style identity
 (`webchat-ui`/`webchat`) triggers the Gateway's Control UI origin check and
@@ -78,17 +82,64 @@ the subscribed session.  In a live probe without it, the Gateway sent `chat`
 and `agent` events for every session; with it, the event log contained only the
 test session's events.  This is both a correctness and a noise/latency win.
 
+`model-selection-policy` is advertised so `models.list` rows carry
+`manualSelectionAllowed`; a row without the field is treated as unknown and is
+still offered, because the Gateway checks the policy again when a model is
+selected.  The `hello-ok` `features` block (methods and capabilities) is stored
+on the connection and checked before a method is used, so an older Gateway that
+does not advertise `models.list`, `agents.list` or `sessions.patch` produces a
+diagnosable message instead of a silent assumption.  Session-scoped catalog
+fields (`sessionKey`, `agentId`) are sent only when the Gateway advertises
+`session-scoped-model-catalog`.
+
 ## 3. RPC methods and payload shapes used
 
 | Purpose | Method | Parameters used |
 | --- | --- | --- |
 | List sessions | `sessions.list` | `{limit, sortBy:"activity"}` |
-| Create session | `sessions.create` | `{label, agentId?, model?}` |
+| Create session | `sessions.create` | `{label, agentId?, model?, parentSessionKey?, fork?}` |
+| Describe session | `sessions.describe` | `{key}` |
+| Change session model | `sessions.patch` | `{key, agentId?, expectedSessionId?, model}` |
+| List agents | `agents.list` | `{}` |
+| List models | `models.list` | `{sessionKey?}` or `{agentId?}` |
 | Subscribe | `sessions.messages.subscribe` | `{key, agentId?}` |
 | Unsubscribe | `sessions.messages.unsubscribe` | `{key, agentId?}` |
 | History | `chat.history` | `{sessionKey, limit, offset?}` |
 | Send | `chat.send` | `{sessionKey, message, idempotencyKey}` |
 | Stop | `chat.abort` | `{sessionKey, runId?}` |
+
+Agent and model facts used by this client (all read live, none assumed):
+
+- `agents.list` returns `agents[]` with `id`, `name`, `kind` and
+  `model.primary`; `defaultId` and `selectionRequired` describe the roster.
+  The client does not advertise `agent-kind`, so the Gateway returns the
+  selector-safe roster without system rows.
+- `models.list` returns `models[]` with `id`, `name`, `provider`, `family`,
+  `available`, `manualSelectionAllowed`, `unavailableReason` and
+  `recommended`, plus `refreshFailed`, `refreshFailures`,
+  `modelSelectionPolicy` and `sessionModelRevision`.  A model is always sent as
+  `provider/id`; a bare id is resolved against the Gateway default provider and
+  can select a different model.
+- `sessions.describe` returns `{session}` with `model`, `modelProvider`,
+  `modelDisplayName`, `modelOverrideSource`, `runtimeSelectionLocked` and
+  `sessionId`.  It is the source of truth for what the session actually uses;
+  the header line and `openclaw-chat-show-config` read it rather than the value
+  this client requested.
+- `sessions.patch` accepts `model` as a string or `null` (clear the session
+  override).  `expectedSessionId` fences the write: a replaced session is
+  rejected with `INVALID_REQUEST` / `session-changed` instead of being mutated.
+  The result is not trusted; the session is re-read and compared.
+- `sessions.create` with `parentSessionKey` and `fork:true` creates a derived
+  session with a copied transcript and leaves the parent untouched.
+
+Only whitelisted fields from these payloads reach the UI.  Provider endpoints,
+auth material, account locators (`accountSelection`, `authProfileId`),
+provider presentations and runtime request parameters are never copied into a
+display plist, and no request or response body is written to the debug log.
+
+A model change is a session-scoped write.  The client requests only
+`operator.read` and `operator.write`, so the Gateway's sticky model-selection
+policy keeps the change on the session and no Gateway configuration is written.
 
 `chat.history` returns `messages`, `hasMore`, `totalMessages`, `nextOffset`,
 and `olderCursor`.  The tail page is requested with `limit`; older pages use
@@ -111,12 +162,20 @@ authoritative and already includes `deltaText`; it replaces the stream text
 instead of appending the delta twice.  This was covered by an ERT regression
 test.
 
+Decoded JSON `false` is the keyword `:false`, which is non-nil in Elisp.  Every
+boolean read from a frame therefore goes through
+`openclaw-chat-ws--json-true-p`: the response `ok` flag, the `replace` flag on
+`chat` deltas, `aborted` on `chat.abort` and `hasActiveRun` on session rows.
+Before this check existed, a Gateway error frame was delivered to callers as a
+successful response with a nil payload, which would have made a refused model
+change look like an applied one.
+
 ## 4. UI architecture
 
 The chat buffer has three regions:
 
 ```
-[header line: connection | session | run | phase]
+[header line: connection | session (agent) | model | run | phase]
 transcript (read-only text properties)
 ── Input (C-c C-c send, C-c C-s stop) ──
 editable compose area
@@ -136,7 +195,18 @@ editable compose area
 - History is rendered once.  Older pages are inserted at `point-min` without
   re-rendering existing messages.
 - The header line is a buffer-local string evaluated by `header-line-format`,
-  updated on state/phase/run changes; it does not touch the transcript.
+  updated on state/phase/run changes; it does not touch the transcript.  It
+  shows the model reported by `sessions.describe` for the open session, not the
+  model this client asked for.
+- Agent and model selection uses `completing-read` over Gateway data:
+  `openclaw-chat--read-agent` offers the `agents.list` roster plus an explicit
+  "Gateway default" entry, and `openclaw-chat--read-model` offers the selectable
+  `models.list` rows plus "Gateway default (agent default)".  Unavailable and
+  policy-blocked rows are excluded and reported.  Choosing a row always sends
+  the full `provider/id` reference.
+- `openclaw-chat-set-model` patches the current session and re-reads it; when the
+  Gateway refuses the change, or the selection is locked, the failure is shown
+  and `openclaw-chat-derive-session` is offered instead of a fake success.
 
 ## 5. Native buffer vs embedded browser vs external UI
 

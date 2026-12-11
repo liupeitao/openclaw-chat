@@ -31,7 +31,10 @@
 ;; openclaw-chat is a native Emacs client for an OpenClaw Gateway.  It
 ;; connects over the Gateway WebSocket protocol, lists and creates sessions,
 ;; streams assistant output into a normal Emacs buffer, and can stop an
-;; in-flight run.
+;; in-flight run.  Agents and models are read from the Gateway
+;; (`agents.list', `models.list'), can be chosen when creating a session,
+;; and the model of the current session can be changed and verified
+;; (`sessions.patch' plus `sessions.describe').
 ;;
 ;; Quick start:
 ;;
@@ -50,6 +53,7 @@
 
 (require 'openclaw-chat-auth)
 (require 'openclaw-chat-ws)
+(require 'openclaw-chat-models)
 (require 'openclaw-chat-ui)
 
 (provide 'openclaw-chat)

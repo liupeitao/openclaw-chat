@@ -7,9 +7,10 @@ WEBSOCKET_DIR := $(firstword $(wildcard .test-packages/websocket-*))
 PACKAGE_LINT_DIR := $(firstword $(wildcard .test-packages/package-lint-*))
 LOAD_PATH = -L lisp $(if $(WEBSOCKET_DIR),-L $(WEBSOCKET_DIR))
 PACKAGE_FILES := lisp/openclaw-chat.el lisp/openclaw-chat-auth.el \
-	lisp/openclaw-chat-ws.el lisp/openclaw-chat-ui.el
+	lisp/openclaw-chat-ws.el lisp/openclaw-chat-models.el \
+	lisp/openclaw-chat-ui.el
 
-.PHONY: all compile test perf lint test-live deps package package-test clean
+.PHONY: all compile test perf lint test-live test-live-model deps package package-test clean
 
 all: compile test
 
@@ -29,8 +30,8 @@ perf:
 lint:
 	@test -n "$(PACKAGE_LINT_DIR)" || (echo "package-lint not installed in .test-packages; run make deps"; exit 1)
 	$(EMACS) -Q --batch -L $(PACKAGE_LINT_DIR) $(LOAD_PATH) \
-		--eval '(progn (require (quote package)) (setq package-user-dir (expand-file-name ".test-packages")) (package-initialize) (require (quote package-lint)) (let ((failed nil)) (dolist (f (list "lisp/openclaw-chat.el" "lisp/openclaw-chat-auth.el" "lisp/openclaw-chat-ws.el" "lisp/openclaw-chat-ui.el")) (with-current-buffer (find-file-noselect f) (setq-local package-lint-main-file "openclaw-chat.el") (let ((res (package-lint-buffer))) (when res (princ (format "%s: %S\n" f res)) (setq failed t))))) (when failed (kill-emacs 1))))'
-	@out=$$($(EMACS) -Q --batch $(LOAD_PATH) --eval '(progn (require (quote checkdoc)) (dolist (f (list "lisp/openclaw-chat.el" "lisp/openclaw-chat-auth.el" "lisp/openclaw-chat-ws.el" "lisp/openclaw-chat-ui.el")) (checkdoc-file f)))' 2>&1); \
+		--eval '(progn (require (quote package)) (setq package-user-dir (expand-file-name ".test-packages")) (package-initialize) (require (quote package-lint)) (let ((failed nil)) (dolist (f (list "lisp/openclaw-chat.el" "lisp/openclaw-chat-auth.el" "lisp/openclaw-chat-ws.el" "lisp/openclaw-chat-models.el" "lisp/openclaw-chat-ui.el")) (with-current-buffer (find-file-noselect f) (setq-local package-lint-main-file "openclaw-chat.el") (let ((res (package-lint-buffer))) (when res (princ (format "%s: %S\n" f res)) (setq failed t))))) (when failed (kill-emacs 1))))'
+	@out=$$($(EMACS) -Q --batch $(LOAD_PATH) --eval '(progn (require (quote checkdoc)) (dolist (f (list "lisp/openclaw-chat.el" "lisp/openclaw-chat-auth.el" "lisp/openclaw-chat-ws.el" "lisp/openclaw-chat-models.el" "lisp/openclaw-chat-ui.el")) (checkdoc-file f)))' 2>&1); \
 	if printf '%s\n' "$$out" | grep -q 'Warning (emacs)'; then \
 		printf '%s\n' "$$out"; exit 1; \
 	else \
@@ -39,6 +40,9 @@ lint:
 
 test-live:
 	$(EMACS) -Q --batch $(LOAD_PATH) -l test/live/live-test.el
+
+test-live-model:
+	$(EMACS) -Q --batch $(LOAD_PATH) -l test/live/model-live-test.el
 
 deps:
 	$(EMACS) -Q --batch --eval '(progn (require (quote package)) (setq package-user-dir (expand-file-name ".test-packages")) (add-to-list (quote package-archives) (cons "gnu" "https://elpa.gnu.org/packages/") t) (add-to-list (quote package-archives) (cons "melpa" "https://melpa.org/packages/") t) (package-initialize) (unless (and (package-installed-p (quote websocket)) (package-installed-p (quote package-lint))) (package-refresh-contents) (dolist (p (quote (websocket package-lint))) (unless (package-installed-p p) (package-install p)))))'

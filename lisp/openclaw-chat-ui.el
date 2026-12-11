@@ -34,6 +34,7 @@
 (require 'tabulated-list)
 (require 'openclaw-chat-auth)
 (require 'openclaw-chat-ws)
+(require 'openclaw-chat-models)
 
 (defgroup openclaw-chat-faces nil
   "Faces used by `openclaw-chat'."
@@ -91,7 +92,9 @@ Nil lets the Gateway choose its default agent."
   :group 'openclaw-chat)
 
 (defvar openclaw-chat--session nil
-  "Current session plist: :key, :agent-id, :label, :session-id.")
+  "Current session plist: :key, :agent-id, :label, :session-id, :model-ref.")
+(defvar openclaw-chat--session-config nil
+  "Last `sessions.describe' plist for the current session, or nil.")
 (defvar openclaw-chat--history-next-offset nil)
 (defvar openclaw-chat--history-total nil)
 (defvar openclaw-chat--history-has-more nil)
@@ -112,6 +115,9 @@ Nil lets the Gateway choose its default agent."
     (define-key map (kbd "C-c C-c") #'openclaw-chat-send)
     (define-key map (kbd "C-c C-s") #'openclaw-chat-stop)
     (define-key map (kbd "C-c C-n") #'openclaw-chat-new-session)
+    (define-key map (kbd "C-c C-m") #'openclaw-chat-set-model)
+    (define-key map (kbd "C-c C-f") #'openclaw-chat-derive-session)
+    (define-key map (kbd "C-c C-i") #'openclaw-chat-show-config)
     (define-key map (kbd "C-c C-o") #'openclaw-chat-switch-session)
     (define-key map (kbd "C-c C-l") #'openclaw-chat-list-sessions)
     (define-key map (kbd "C-c C-p") #'openclaw-chat-load-older)
@@ -242,6 +248,7 @@ FACE is a face symbol applied to the inserted text."
                       (plist-get session :key)
                       "no session"))
            (agent (plist-get session :agent-id))
+           (model (or (plist-get session :model-ref) "model unknown"))
            (run (if openclaw-chat--active-run
                     (format "run %s" (truncate-string-to-width openclaw-chat--active-run 8 nil nil t))
                   "idle"))
@@ -252,6 +259,8 @@ FACE is a face symbol applied to the inserted text."
              (propertize "│ " 'face 'shadow)
              (format "%s" label)
              (when agent (format " (%s)" agent))
+             (propertize " │ " 'face 'shadow)
+             (format "%s" model)
              (propertize " │ " 'face 'shadow)
              (format "%s" run)
              (when (not (string-empty-p phase))
@@ -402,7 +411,8 @@ system notice inside the assistant message.  FACE is used for NOTE."
          (run-id (openclaw-chat--aget payload 'runId))
          (delta (or (openclaw-chat--aget payload 'deltaText) ""))
          (message (openclaw-chat--aget payload 'message))
-         (replace (openclaw-chat--aget payload 'replace)))
+         (replace (openclaw-chat-ws--json-true-p
+                   (openclaw-chat--aget payload 'replace))))
     (when (and session-key current-key (equal session-key current-key))
       (when (and run-id openclaw-chat--active-run
                  (not (equal run-id openclaw-chat--active-run)))
@@ -514,10 +524,173 @@ system notice inside the assistant message.  FACE is used for NOTE."
 
 (defun openclaw-chat--row->session (row)
   "Convert a sessions.list ROW to the local session plist."
-  (list :key (openclaw-chat--aget row 'key)
-        :agent-id (openclaw-chat--aget row 'agentId)
-        :label (openclaw-chat--aget row 'label)
-        :session-id (openclaw-chat--aget row 'sessionId)))
+  (let ((config (openclaw-chat-session-row->plist row)))
+    (list :key (openclaw-chat--aget row 'key)
+          :agent-id (openclaw-chat--aget row 'agentId)
+          :label (openclaw-chat--aget row 'label)
+          :session-id (openclaw-chat--aget row 'sessionId)
+          :model-ref (plist-get config :model-ref))))
+
+(defun openclaw-chat--refresh-session-config (&optional session)
+  "Re-read SESSION's actual configuration from the Gateway.
+SESSION defaults to the current session.  For the current session the
+session plist and `openclaw-chat--session-config' are updated from
+`sessions.describe', so the header and the config report show what the
+Gateway reports rather than what this client requested.  Returns the
+config plist, or nil when the read failed."
+  (let* ((session (or session openclaw-chat--session))
+         (key (plist-get session :key))
+         (current (eq session openclaw-chat--session)))
+    (when key
+      (condition-case err
+          (let ((config (openclaw-chat-describe-session key)))
+            (when current
+              (setq openclaw-chat--session-config config)
+              (setf (plist-get openclaw-chat--session :model-ref)
+                    (plist-get config :model-ref)
+                    (plist-get openclaw-chat--session :agent-id)
+                    (or (plist-get config :agent-id)
+                        (plist-get openclaw-chat--session :agent-id))
+                    (plist-get openclaw-chat--session :session-id)
+                    (or (plist-get config :session-id)
+                        (plist-get openclaw-chat--session :session-id)))
+              (openclaw-chat--update-header))
+            config)
+        (openclaw-chat-error
+         (openclaw-chat--log-note
+          (format "Could not read session configuration: %s"
+                  (error-message-string err))
+          'openclaw-chat-error-face)
+         nil)))))
+
+(defun openclaw-chat--agent-choices (roster)
+  "Return an alist of (LABEL . AGENT-ID) for ROSTER."
+  (mapcar (lambda (agent)
+            (cons (format "%s%s"
+                          (or (plist-get agent :id) "?")
+                          (if (plist-get agent :model-primary)
+                              (format "  (%s)" (plist-get agent :model-primary))
+                            ""))
+                  (plist-get agent :id)))
+          (plist-get roster :agents)))
+
+(defun openclaw-chat--read-agent (&optional prompt)
+  "Prompt for an agent id and return it, or nil for the Gateway default.
+PROMPT overrides the default minibuffer prompt."
+  (let* ((roster (openclaw-chat-fetch-agents))
+         (choices (openclaw-chat--agent-choices roster))
+         (default (or openclaw-chat-default-agent
+                      (plist-get roster :default-id)))
+         (entries (cons (cons "Gateway default" nil) choices)))
+    (unless choices
+      (user-error "The Gateway reports no agents; check the Gateway agent roster"))
+    (let ((choice (completing-read
+                   (or prompt "OpenClaw agent: ")
+                   entries nil t nil nil
+                   (or (and default
+                            (car (cl-find default entries :key #'cdr
+                                          :test #'equal)))
+                       "Gateway default"))))
+      (cdr (assoc choice entries)))))
+
+(defun openclaw-chat--read-model (catalog &optional prompt)
+  "Prompt for a model from CATALOG and return its reference, or nil.
+PROMPT overrides the default minibuffer prompt.  Nil means the Gateway
+default for the selected agent.  Signal `user-error' with a
+diagnosable message when the catalog is empty or offers no selectable
+model."
+  (let* ((models (plist-get catalog :models))
+         (choices (openclaw-chat-model-choices models))
+         (excluded (openclaw-chat-model-excluded-summary models))
+         (entries (cons (cons "Gateway default (agent default)" nil) choices)))
+    (cond
+     ((null models)
+      (user-error
+       "The Gateway returned an empty model catalog%s"
+       (if (plist-get catalog :refresh-failures)
+           (format " (refresh failures: %s)"
+                   (mapconcat (lambda (failure)
+                                (format "%s/%s"
+                                        (or (plist-get failure :acquisition) "?")
+                                        (or (plist-get failure :provider) "?")))
+                              (plist-get catalog :refresh-failures)
+                              ", "))
+         "")))
+     ((null choices)
+      (user-error "No selectable model in the Gateway catalog.  %s" excluded))
+     (t
+      (unless (string-empty-p excluded)
+        (message "OpenClaw: %s" excluded))
+      (let* ((default-ref openclaw-chat-default-model)
+             (default (or (and default-ref
+                               (car (cl-find default-ref choices
+                                             :key (lambda (cell)
+                                                    (plist-get (cdr cell) :ref))
+                                             :test #'equal)))
+                          (caar entries)))
+             (choice (completing-read (or prompt "OpenClaw model: ")
+                                      entries nil t nil nil default)))
+        (let ((model (cdr (assoc choice entries))))
+          (openclaw-chat-model-ref model)))))))
+
+(defun openclaw-chat--create-session (label agent-id model &optional parent-key fork)
+  "Create a session and return (OK PAYLOAD ERROR).
+LABEL, AGENT-ID and MODEL are sent only when non-empty; MODEL is a
+\"PROVIDER/MODEL\" reference.  PARENT-KEY and FORK request a derived
+session that copies the parent transcript."
+  (let ((params (openclaw-chat-ws--object "label" label)))
+    (when (and agent-id (not (string-empty-p agent-id)))
+      (puthash "agentId" agent-id params))
+    (when (and model (not (string-empty-p model)))
+      (puthash "model" model params))
+    (when (and parent-key (not (string-empty-p parent-key)))
+      (puthash "parentSessionKey" parent-key params)
+      (when fork (puthash "fork" t params)))
+    (openclaw-chat-request-sync "sessions.create" params)))
+
+(defun openclaw-chat--report-create (ok payload error requested-model)
+  "Report a session creation result and verify REQUESTED-MODEL.
+OK, PAYLOAD and ERROR are the `sessions.create' result.  Returns the
+session plist when the session exists, else nil.  A model that the
+Gateway did not apply is reported as an error, never as a success."
+  (if (not ok)
+      (progn
+        (openclaw-chat--log-note
+         (format "Create session failed: %s"
+                 (openclaw-chat-ws--format-error error))
+         'openclaw-chat-error-face)
+        nil)
+    (let* ((key (openclaw-chat--aget payload 'key))
+           (session (list :key key
+                          :agent-id (openclaw-chat--aget
+                                     (openclaw-chat--aget payload 'entry)
+                                     'agentId)
+                          :label (openclaw-chat--aget
+                                  (openclaw-chat--aget payload 'entry)
+                                  'label)
+                          :session-id (openclaw-chat--aget payload 'sessionId))))
+      (if (not key)
+          (progn
+            (openclaw-chat--log-note
+             "Create session returned no session key"
+             'openclaw-chat-error-face)
+            nil)
+        (let ((config (openclaw-chat--refresh-session-config session)))
+          (when config
+            (setf (plist-get session :model-ref) (plist-get config :model-ref)
+                  (plist-get session :agent-id)
+                  (or (plist-get config :agent-id)
+                      (plist-get session :agent-id))
+                  (plist-get session :session-id)
+                  (or (plist-get config :session-id)
+                      (plist-get session :session-id))))
+          (when requested-model
+            (let ((mismatch (openclaw-chat-model-mismatch requested-model config)))
+              (when mismatch
+                (openclaw-chat--log-note
+                 (format "Model was not applied: %s" mismatch)
+                 'openclaw-chat-error-face))))
+          session)))))
 
 (defun openclaw-chat--choose-session ()
   "Prompt for a session and return its plist."
@@ -525,9 +698,10 @@ system notice inside the assistant message.  FACE is used for NOTE."
          (choices
           (mapcar (lambda (row)
                     (let ((session (openclaw-chat--row->session row)))
-                      (cons (format "%s  [%s]  %s"
+                      (cons (format "%s  [%s]  %s  %s"
                                     (openclaw-chat--session-label session)
                                     (or (plist-get session :agent-id) "-")
+                                    (or (plist-get session :model-ref) "-")
                                     (plist-get session :key))
                             session)))
                   sessions)))
@@ -546,6 +720,7 @@ system notice inside the assistant message.  FACE is used for NOTE."
           (openclaw-chat-ws-unsubscribe
            (plist-get old :key) (plist-get old :agent-id))))
       (setq openclaw-chat--session session
+            openclaw-chat--session-config nil
             openclaw-chat--history-next-offset nil
             openclaw-chat--history-total nil
             openclaw-chat--history-has-more nil
@@ -559,6 +734,8 @@ system notice inside the assistant message.  FACE is used for NOTE."
     (when (openclaw-chat-ws-connected-p)
       (openclaw-chat-ws-subscribe (plist-get session :key)
                                   (plist-get session :agent-id))
+      (with-current-buffer buffer
+        (openclaw-chat--refresh-session-config session))
       (openclaw-chat--load-history buffer session))
     (pop-to-buffer buffer)))
 
@@ -642,40 +819,177 @@ Connect to the Gateway first when necessary, then choose a session."
     (openclaw-chat--open-session session)))
 
 ;;;###autoload
-(defun openclaw-chat-new-session (&optional label agent-id)
-  "Create a new Gateway session.
-LABEL defaults to an Emacs-generated name; AGENT-ID defaults to
-`openclaw-chat-default-agent'."
+(defun openclaw-chat-new-session (&optional label agent-id model)
+  "Create a new Gateway session with a chosen agent and model.
+LABEL defaults to an Emacs-generated name.  AGENT-ID and MODEL are
+read from the Gateway: the agent roster comes from `agents.list' and
+the model catalog from `models.list' scoped to the chosen agent.  Nil
+for either means the Gateway default, which is what
+`openclaw-chat-default-agent' and `openclaw-chat-default-model'
+preselect.  The created session is verified with `sessions.describe',
+so a model the Gateway did not apply is reported instead of assumed."
   (interactive
-   (list (read-string "Session label: "
-                      (format "Emacs chat %s" (format-time-string "%Y-%m-%d %H:%M")))
-         (when (or current-prefix-arg openclaw-chat-default-agent)
-           (read-string "Agent id (empty for Gateway default): "
-                        (or openclaw-chat-default-agent "")))))
+   (let* ((label (read-string
+                  "Session label: "
+                  (format "Emacs chat %s"
+                          (format-time-string "%Y-%m-%d %H:%M"))))
+          (agent (openclaw-chat--read-agent))
+          (catalog (openclaw-chat-fetch-models nil agent))
+          (model (openclaw-chat--read-model catalog)))
+     (list label agent model)))
   (unless (openclaw-chat-ws-connected-p)
     (user-error "OpenClaw Gateway is not connected"))
   (let* ((agent (and agent-id (not (string-empty-p agent-id)) agent-id))
-         (params (openclaw-chat-ws--object "label" label))
-         (result
-          (progn
-            (when agent
-              (puthash "agentId" agent params))
-            (openclaw-chat-request-sync "sessions.create" params)))
+         (requested (and model (not (string-empty-p model)) model))
+         (result (openclaw-chat--create-session label agent requested))
          (ok (nth 0 result))
          (payload (nth 1 result))
          (error (nth 2 result)))
     (if (not ok)
         (user-error "Create session failed: %s"
                     (openclaw-chat-ws--format-error error))
-      (let ((session (list :key (openclaw-chat--aget payload 'key)
-                           :agent-id (or agent
-                                         (openclaw-chat--aget
-                                          (openclaw-chat--aget payload 'entry)
-                                          'agentId))
-                           :label label
-                           :session-id (openclaw-chat--aget payload 'sessionId))))
+      (let ((session (openclaw-chat--report-create ok payload error requested)))
+        (unless session
+          (user-error "Create session returned no usable session"))
         (openclaw-chat--open-session session)
-        (message "Created OpenClaw session %s" (plist-get session :key))))))
+        (message "Created OpenClaw session %s (agent %s, model %s)"
+                 (plist-get session :key)
+                 (or (plist-get session :agent-id) "Gateway default")
+                 (or (plist-get session :model-ref) "Gateway default"))))))
+
+;;;###autoload
+(defun openclaw-chat-set-model (&optional model)
+  "Change the model of the current session and verify the result.
+MODEL is a \"PROVIDER/MODEL\" reference; nil prompts from the catalog
+scoped to this session, and the \"Gateway default\" entry clears the
+session override.  The change is applied with `sessions.patch' and
+then re-read with `sessions.describe'.  When the Gateway refuses the
+change, or does not report the requested model, the failure is shown
+and `openclaw-chat-derive-session' is offered as the safe alternative;
+this command never reports a switch that did not happen."
+  (interactive
+   (list (openclaw-chat--read-model
+          (openclaw-chat-fetch-models
+           (plist-get openclaw-chat--session :key)
+           (plist-get openclaw-chat--session :agent-id))
+          "OpenClaw model for this session: ")))
+  (unless (openclaw-chat-ws-connected-p)
+    (user-error "OpenClaw Gateway is not connected"))
+  (let* ((session openclaw-chat--session)
+         (key (plist-get session :key))
+         (agent (plist-get session :agent-id))
+         (requested (and model (not (string-empty-p model)) model)))
+    (unless key
+      (user-error "No OpenClaw session selected"))
+    (let ((config (openclaw-chat--refresh-session-config session)))
+      (when (and config (eq (plist-get config :selection-locked) t))
+        (user-error
+         "Model selection is locked for this session; use `openclaw-chat-derive-session'")))
+    (let* ((config openclaw-chat--session-config)
+           (result (openclaw-chat-patch-session-model
+                    key agent requested (plist-get config :session-id)))
+           (ok (nth 0 result))
+           (error (nth 2 result)))
+      (if (not ok)
+          (progn
+            (openclaw-chat--log-note
+             (format "Model change refused: %s. The session still uses %s; use `openclaw-chat-derive-session' for a new session with the requested model."
+                     (openclaw-chat-ws--format-error error)
+                     (or (plist-get openclaw-chat--session :model-ref)
+                         "the previous model"))
+             'openclaw-chat-error-face)
+            (user-error "Model change refused: %s"
+                        (openclaw-chat-ws--format-error error)))
+        (let* ((after (openclaw-chat--refresh-session-config session))
+               (mismatch (and requested
+                              (openclaw-chat-model-mismatch requested after))))
+          (if mismatch
+              (progn
+                (openclaw-chat--log-note
+                 (format "Model change not confirmed: %s" mismatch)
+                 'openclaw-chat-error-face)
+                (user-error "Model change not confirmed: %s" mismatch))
+            (openclaw-chat--log-note
+             (format "Model is now %s"
+                     (or (plist-get after :model-ref)
+                         "the Gateway default")))
+            (message "OpenClaw model is now %s"
+                     (or (plist-get after :model-ref)
+                         "the Gateway default"))))))))
+
+;;;###autoload
+(defun openclaw-chat-derive-session (&optional label agent-id model fork)
+  "Create a new session with a chosen agent and model.
+LABEL, AGENT-ID and MODEL default to interactive prompts; nil for
+AGENT-ID or MODEL means the Gateway default.  This is the safe path
+when the current session cannot switch model or agent: the current
+session is left untouched and a new session is created.  When FORK is
+non-nil, the new session copies the current transcript through
+`sessions.create' with `fork'.  The result is verified with
+`sessions.describe'."
+  (interactive
+   (let* ((current openclaw-chat--session)
+          (label (read-string
+                  "New session label: "
+                  (format "%s (derived)"
+                          (or (plist-get current :label)
+                              (plist-get current :key)
+                              "Emacs chat"))))
+          (agent (openclaw-chat--read-agent "OpenClaw agent for the new session: "))
+          (catalog (openclaw-chat-fetch-models nil agent))
+          (model (openclaw-chat--read-model catalog))
+          (fork (and (plist-get current :key)
+                     (y-or-n-p "Copy the current transcript into the new session? "))))
+     (list label agent model fork)))
+  (unless (openclaw-chat-ws-connected-p)
+    (user-error "OpenClaw Gateway is not connected"))
+  (let* ((current openclaw-chat--session)
+         (parent (plist-get current :key))
+         (agent (and agent-id (not (string-empty-p agent-id)) agent-id))
+         (requested (and model (not (string-empty-p model)) model))
+         (result (openclaw-chat--create-session
+                  label agent requested (and fork parent) fork))
+         (ok (nth 0 result))
+         (payload (nth 1 result))
+         (error (nth 2 result)))
+    (if (not ok)
+        (user-error "Derive session failed: %s"
+                    (openclaw-chat-ws--format-error error))
+      (let ((session (openclaw-chat--report-create ok payload error requested)))
+        (unless session
+          (user-error "Derive session returned no usable session"))
+        (openclaw-chat--open-session session)
+        (message "Created derived session %s (agent %s, model %s); the previous session is unchanged"
+                 (plist-get session :key)
+                 (or (plist-get session :agent-id) "Gateway default")
+                 (or (plist-get session :model-ref) "Gateway default"))))))
+
+;;;###autoload
+(defun openclaw-chat-show-config ()
+  "Show the configuration the Gateway reports for the current session.
+The report comes from `sessions.describe' and, when available, the
+model catalog scoped to this session.  It shows the agent, the model
+actually in use, whether it is a session override, and any catalog
+diagnostics.  No provider endpoint, credential or account locator is
+included."
+  (interactive)
+  (unless (openclaw-chat-ws-connected-p)
+    (user-error "OpenClaw Gateway is not connected"))
+  (let ((key (plist-get openclaw-chat--session :key)))
+    (unless key
+      (user-error "No OpenClaw session selected"))
+    (let ((config (openclaw-chat--refresh-session-config)))
+      (unless config
+        (user-error "Could not read the session configuration"))
+      (let ((catalog (condition-case nil
+                         (openclaw-chat-fetch-models
+                          key (plist-get config :agent-id))
+                       (openclaw-chat-error nil))))
+        (openclaw-chat--log-note
+         (mapconcat #'identity
+                    (openclaw-chat-session-config-lines config catalog)
+                    "\n"))))))
+
 
 ;;;###autoload
 (defun openclaw-chat-send ()
@@ -740,7 +1054,8 @@ LABEL defaults to an Emacs-generated name; AGENT-ID defaults to
            (error (nth 2 result)))
       (if ok
           (message "OpenClaw: %s"
-                   (if (openclaw-chat--aget payload 'aborted)
+                   (if (openclaw-chat-ws--json-true-p
+                        (openclaw-chat--aget payload 'aborted))
                        "stop requested"
                      "no active run"))
         (message "OpenClaw stop failed: %s"
@@ -802,10 +1117,12 @@ LABEL defaults to an Emacs-generated name; AGENT-ID defaults to
   (interactive)
   (let ((server (openclaw-chat-ws-server))
         (session openclaw-chat--session))
-    (message "OpenClaw: %s | gateway %s | session %s | run %s | scopes %s"
+    (message "OpenClaw: %s | gateway %s | session %s | agent %s | model %s | run %s | scopes %s"
              (openclaw-chat-ws-state)
              (or (openclaw-chat--aget server 'version) "?")
              (or (plist-get session :key) "-")
+             (or (plist-get session :agent-id) "-")
+             (or (plist-get session :model-ref) "-")
              (or openclaw-chat--active-run "-")
              (mapconcat #'identity (or (openclaw-chat-ws-scopes) '()) ","))))
 
@@ -828,6 +1145,21 @@ LABEL defaults to an Emacs-generated name; AGENT-ID defaults to
         (insert (format "Scopes: %s\n"
                         (mapconcat #'identity (or (openclaw-chat-ws-scopes) '()) ",")))
         (insert (format "Session: %s\n" (or (plist-get openclaw-chat--session :key) "-")))
+        (insert (format "Agent: %s\n" (or (plist-get openclaw-chat--session :agent-id) "-")))
+        (insert (format "Model: %s\n" (or (plist-get openclaw-chat--session :model-ref) "-")))
+        (insert (format "models.list advertised: %s\n"
+                        (if (openclaw-chat-ws-method-available-p "models.list")
+                            "yes" "no")))
+        (insert (format "agents.list advertised: %s\n"
+                        (if (openclaw-chat-ws-method-available-p "agents.list")
+                            "yes" "no")))
+        (insert (format "sessions.patch advertised: %s\n"
+                        (if (openclaw-chat-ws-method-available-p "sessions.patch")
+                            "yes" "no")))
+        (insert (format "session-scoped-model-catalog: %s\n"
+                        (if (openclaw-chat-ws-capability-p
+                             "session-scoped-model-catalog")
+                            "yes" "no")))
         (insert (format "Active run: %s\n" (or openclaw-chat--active-run "-")))
         (insert (format "Last error: %s\n"
                         (if (and connection
@@ -868,8 +1200,9 @@ LABEL defaults to an Emacs-generated name; AGENT-ID defaults to
   "OpenClaw Sessions"
   "Major mode for listing OpenClaw sessions."
   (setq tabulated-list-format
-        [("Label" 40 t)
-         ("Agent" 10 t)
+        [("Label" 32 t)
+         ("Agent" 12 t)
+         ("Model" 32 t)
          ("Active" 8 t)
          ("Updated" 20 t)])
   (setq tabulated-list-padding 2)
@@ -884,7 +1217,10 @@ LABEL defaults to an Emacs-generated name; AGENT-ID defaults to
        (list (plist-get session :key)
              (vector (openclaw-chat--session-label session)
                      (or (plist-get session :agent-id) "-")
-                     (if (openclaw-chat--aget row 'hasActiveRun) "yes" "")
+                     (or (plist-get session :model-ref) "-")
+                     (if (openclaw-chat-ws--json-true-p
+                          (openclaw-chat--aget row 'hasActiveRun))
+                         "yes" "")
                      (if (numberp updated)
                          (format-time-string "%Y-%m-%d %H:%M"
                                              (seconds-to-time (/ updated 1000.0)))
@@ -949,6 +1285,7 @@ LABEL defaults to an Emacs-generated name; AGENT-ID defaults to
   (setq-local header-line-format '(:eval openclaw-chat--header))
   (visual-line-mode 1)
   (setq-local openclaw-chat--session nil
+              openclaw-chat--session-config nil
               openclaw-chat--history-next-offset nil
               openclaw-chat--history-total nil
               openclaw-chat--history-has-more nil
